@@ -190,8 +190,28 @@ public record Service(
         return stops.stream().anyMatch(stop -> stop.stops() && stop.stationId().equals(stationId));
     }
 
+    /** Fingerprints already worked out, by stop list: estimates ask for them many times a tick. */
+    private static final java.util.concurrent.ConcurrentHashMap<FingerprintKey, String> FINGERPRINTS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private record FingerprintKey(boolean circular, List<Stop> stops) {
+    }
+
     /** A stable hash of the stop list. Learned timings are discarded when it changes. */
     public String fingerprint() {
+        FingerprintKey key = new FingerprintKey(circular, stops);
+        String known = FINGERPRINTS.get(key);
+        if (known != null) {
+            return known;
+        }
+        if (FINGERPRINTS.size() > 4096) {
+            FINGERPRINTS.clear();
+        }
+        String computed = computeFingerprint();
+        FINGERPRINTS.put(key, computed);
+        return computed;
+    }
+
+    private String computeFingerprint() {
         StringBuilder text = new StringBuilder(circular ? "circular;" : "linear;");
         for (Stop stop : stops) {
             text.append(stop.format()).append(';');

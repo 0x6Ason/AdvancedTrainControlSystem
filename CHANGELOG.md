@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- Riding a train no longer lags the server every few ticks with junction priority on: the
+  junctions along recorded track and the services' fingerprints are worked out once instead of on
+  every estimate, and a train's view is only made when it has riders.
+
 ## 0.2.3 (2026-10-27)
 
 ### Added

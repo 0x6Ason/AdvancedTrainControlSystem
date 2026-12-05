@@ -112,8 +112,26 @@ public final class RailGraph {
         return length;
     }
 
+    /**
+     * Junctions along each path this graph was asked about. A graph is rebuilt whenever a path is
+     * recorded again, so the answer for a path never changes while this graph lives. Junction
+     * priority asks this for every train every time estimates are projected, and walking a path
+     * cell by cell each time cost tens of milliseconds a tick on a real railway.
+     */
+    private final Map<TrackPaths.Path, List<Passing>> alongCache = Collections.synchronizedMap(new java.util.IdentityHashMap<>());
+
     /** The junctions a recorded path passes, in order, each with its distance along the path. */
     public List<Passing> junctionsAlong(TrackPaths.Path path) {
+        List<Passing> cached = alongCache.get(path);
+        if (cached != null) {
+            return cached;
+        }
+        List<Passing> passings = List.copyOf(walkJunctions(path));
+        alongCache.put(path, passings);
+        return passings;
+    }
+
+    private List<Passing> walkJunctions(TrackPaths.Path path) {
         List<Passing> passings = new ArrayList<>();
         if (junctionCells.isEmpty() || path.points().size() < 2) {
             return passings;

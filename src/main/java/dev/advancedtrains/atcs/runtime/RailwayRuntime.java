@@ -1858,11 +1858,13 @@ public final class RailwayRuntime {
             updateDestination(train, network);
         }
         indicators.refresh(tracker.snapshots(), network, block -> blocks.occupied(block, clock.instant()));
-        TrainView view = view(train.name()).orElse(null);
         List<Player> riders = train.riders();
         if (riders.isEmpty()) {
             return;
         }
+        // Only riders are told anything here: an empty train needs no view, and working one out
+        // projects the estimates of the whole railway.
+        TrainView view = view(train.name()).orElse(null);
         for (int index = 0; index < events.size(); index++) {
             JourneyEvent event = events.get(index);
             if (event instanceof JourneyEvent.Departed && laterArrival(events, index)) {
