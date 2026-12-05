@@ -208,10 +208,10 @@ public final class WayfindingRenderer {
                 double bottom = height - u * 0.05;
                 double pad = Draw.clamp(width * 0.08, 4, 30);
                 double mid = (top + bottom) / 2;
-                narrowRow(g, true, left.text(), pad, top, mid, width);
+                narrowRow(g, true, left.marks(), left.text(), pad, top, mid, width);
                 g.setColor(new Color(0x5A5A5A));
                 g.fill(new Rectangle2D.Double(pad, mid - 1, width - 2 * pad, 2));
-                narrowRow(g, false, right.text(), pad, mid, bottom, width);
+                narrowRow(g, false, right.marks(), right.text(), pad, mid, bottom, width);
             }
             return image;
         } finally {
@@ -219,12 +219,34 @@ public final class WayfindingRenderer {
         }
     }
 
-    /** A narrow row (a pylon): a modest arrow on its side and the number as large as fits. */
-    private static void narrowRow(Graphics2D g, boolean leftArrow, String text, double pad, double top, double bottom, int width) {
+    /**
+     * A narrow row (a pylon): a modest arrow on its side and the number as large as fits, or, with no
+     * number (a subway platform), the line's bullet.
+     */
+    private static void narrowRow(Graphics2D g, boolean leftArrow, List<Mark> marks, String text, double pad, double top, double bottom,
+                                  int width) {
         double content = bottom - top;
         double middle = (top + bottom) / 2;
         double size = Math.min(content * 0.5, width * 0.34);
         double textRoom = width - 2 * pad - size - pad * 0.6;
+        if (text.isBlank() && !marks.isEmpty()) {
+            double d = Math.min(content * 0.62, textRoom);
+            double gap = d * 0.2;
+            double bullets = bulletsWidth(g, marks, d, gap);
+            if (bullets > textRoom) {
+                d *= textRoom / bullets;
+                gap = d * 0.2;
+                bullets = bulletsWidth(g, marks, d, gap);
+            }
+            if (leftArrow) {
+                drawArrow(g, Arrow.LEFT, pad + size / 2, middle, size);
+                bulletRow(g, marks, width - pad - bullets, middle, d, gap);
+            } else {
+                bulletRow(g, marks, pad, middle, d, gap);
+                drawArrow(g, Arrow.RIGHT, width - pad - size / 2, middle, size);
+            }
+            return;
+        }
         Font font = Draw.of(Fonts.DISPLAY, Draw.fit(g, Fonts.DISPLAY, text, textRoom, sizeForCap(g, Fonts.DISPLAY, content * 0.42)));
         double tw = Draw.width(g, font, text);
         if (leftArrow) {

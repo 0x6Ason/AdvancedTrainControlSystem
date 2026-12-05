@@ -51,6 +51,27 @@ public final class LivePreviews {
                 new WayfindingRenderer.Side(List.of(), "22", null), 128, 256));
         write(out, "up-5x1", WayfindingRenderer.direction(WayfindingRenderer.Arrow.UP, List.of(m), "Tracks 13 & 14", null, 640, 128));
         write(out, "exit-5x1", WayfindingRenderer.direction(WayfindingRenderer.Arrow.DOWN, List.of(), "Exit", "Concourse and Main Hall", 640, 128));
+        // Signs as the network makes them at a subway station (platforms known only by their numbers).
+        if (here != null) {
+            Station station = network.station(here).orElseThrow();
+            List<String> called = new ArrayList<>();
+            for (Service service : network.services()) {
+                service.stops().stream().filter(stop -> stop.stationId().equals(here) && stop.platformId() != null)
+                        .map(dev.advancedtrains.atcs.network.Stop::platformId).filter(id -> !called.contains(id)).forEach(called::add);
+            }
+            List<String> two = called.subList(0, Math.min(2, called.size()));
+            write(out, "subway-platform-5x1", WayfindingSigns.draw(sign(here, two.subList(0, 1), "platform", "arrow-left"), network, station, 640, 128));
+            write(out, "subway-pair-5x1", WayfindingSigns.draw(sign(here, two, "pair", null), network, station, 640, 128));
+            write(out, "subway-pair-1x2", WayfindingSigns.draw(sign(here, two, "pair", null), network, station, 128, 256));
+            write(out, "subway-lines-6x4", WayfindingSigns.draw(sign(here, List.of(), "lines", null), network, station, 768, 512));
+        }
+    }
+
+    private static dev.advancedtrains.atcs.network.Display sign(String station, List<String> platforms, String mode, String arrow) {
+        List<String> options = arrow == null ? List.of(mode) : List.of(mode, arrow);
+        return new dev.advancedtrains.atcs.network.Display(station + "-sign", dev.advancedtrains.atcs.network.Display.Kind.SIGN, station,
+                platforms, null, 1, 1, List.of(new dev.advancedtrains.atcs.network.Display.Frame(
+                        new dev.advancedtrains.atcs.network.BlockPos("world", 0, 0, 0), 0, 0, 1)), List.of(), null, options, null);
     }
 
     private static void write(Path out, String name, BufferedImage image) throws Exception {

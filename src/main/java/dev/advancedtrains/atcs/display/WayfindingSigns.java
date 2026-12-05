@@ -24,13 +24,16 @@ import java.util.regex.Pattern;
  * and services change, and draws it with {@link WayfindingRenderer}:
  * <ul>
  *     <li>{@code platform}: the lines whose services stop at the sign's platforms and where they
- *     go from here, with the platforms' names; before any service calls, just the names;</li>
+ *     go from here, with what the platforms are called; before any service calls, just that;</li>
  *     <li>{@code lines}: every line at the station with its destinations and platforms, then the
  *     transfers to other stations with their lines and walking time;</li>
  *     <li>{@code exit}: "Exit" and the operator's note;</li>
  *     <li>{@code text}: the operator's words, {@code {line}} becoming that line's bullet and
  *     {@code |} starting the smaller second line.</li>
  * </ul>
+ * A platform given a name of its own ("Track 13") is called by it. One known only by its number, as
+ * at a subway station, is called by the lines that stop there: a subway platform is the uptown 1,
+ * not "Platform 1".
  */
 public final class WayfindingSigns {
     private static final Pattern TOKEN = Pattern.compile("\\{([^}]+)}");
@@ -85,12 +88,47 @@ public final class WayfindingSigns {
                     .ifPresent(stop -> destinations.add(network.stationName(stop.stationId())));
         }
         List<WayfindingRenderer.Mark> marks = marks(network, lineIds);
-        String names = platformNames(station, platforms);
-        if (marks.isEmpty()) {
-            return WayfindingRenderer.direction(arrow, marks, names.isEmpty() ? station.name() : names, null, width, height);
+        String label = label(network, station, platforms, lineIds);
+        if (marks.isEmpty() || destinations.isEmpty()) {
+            return WayfindingRenderer.direction(arrow, marks, label.isEmpty() ? station.name() : label, null, width, height);
         }
-        String text = destinations.isEmpty() ? names : "to " + joinDestinations(new ArrayList<>(destinations));
-        return WayfindingRenderer.direction(arrow, marks, text, destinations.isEmpty() || names.isEmpty() ? null : names, width, height);
+        String text = "to " + joinAnd(new ArrayList<>(destinations));
+        return WayfindingRenderer.direction(arrow, marks, text, label.isEmpty() ? null : label, width, height);
+    }
+
+    /** Whether a platform has a name of its own ("Track 13") rather than only its number. */
+    static boolean named(Station station, String platformId) {
+        return station.platform(platformId).map(platform -> !platform.name().isEmpty()).orElse(false);
+    }
+
+    /**
+     * What a sign calls these platforms: the names given to them ("Tracks 13 & 14"); for platforms
+     * known only by their numbers, the names of the lines that stop there ("Line 1 Underground");
+     * before any line stops there, "Platforms 1 & 2". Nothing for no platforms (the whole station).
+     */
+    static String label(Network network, Station station, List<String> platforms, Set<String> lineIds) {
+        if (platforms.isEmpty()) {
+            return "";
+        }
+        List<String> named = platforms.stream().filter(id -> named(station, id)).toList();
+        if (!named.isEmpty()) {
+            return platformNames(station, named);
+        }
+        List<String> lines = lineNames(network, lineIds);
+        if (!lines.isEmpty()) {
+            return joinAnd(lines);
+        }
+        return joinNames(platforms.stream().map(id -> "Platform " + station.platform(id).map(Platform::displayName).orElse(id)).toList());
+    }
+
+    private static List<String> lineNames(Network network, Set<String> lineIds) {
+        List<String> names = new ArrayList<>();
+        for (Line line : network.lines().values()) {
+            if (lineIds.contains(line.id())) {
+                names.add(line.name().isBlank() ? line.shortName() : line.name());
+            }
+        }
+        return names;
     }
 
     /** The index of the service's first call at the station on one of the platforms, or -1. */
@@ -115,6 +153,11 @@ public final class WayfindingSigns {
         for (String id : platforms) {
             station.platform(id).map(Platform::displayName).ifPresent(names::add);
         }
+        return joinNames(names);
+    }
+
+    /** "Track 13" and "Track 14" read "Tracks 13 & 14"; other names are joined with "&". */
+    static String joinNames(List<String> names) {
         if (names.size() > 1) {
             String word = null;
             List<String> numbers = new ArrayList<>();
@@ -147,10 +190,6 @@ public final class WayfindingSigns {
         return String.join(", ", names.subList(0, names.size() - 1)) + " & " + names.get(names.size() - 1);
     }
 
-    private static String joinDestinations(List<String> names) {
-        return joinAnd(names);
-    }
-
     // ---------------------------------------------------------------- pair
 
     /** Two platforms, the first to the left and the second to the right, as over an island. */
@@ -160,11 +199,12 @@ public final class WayfindingSigns {
         return WayfindingRenderer.pair(left, right, width, height);
     }
 
-    private static WayfindingRenderer.Side side(Network network, Station station, @Nullable String platform, int width, int height) {
+    static WayfindingRenderer.Side side(Network network, Station station, @Nullable String platform, int width, int height) {
         if (platform == null) {
             return new WayfindingRenderer.Side(List.of(), "", null);
         }
-        String name = station.platform(platform).map(Platform::displayName).orElse(platform);
+        String number = station.platform(platform).map(Platform::displayName).orElse(platform);
+        boolean own = named(station, platform);
         boolean narrow = (double) width / height < 3.0;
         Set<String> lineIds = new LinkedHashSet<>();
         Set<String> destinations = new LinkedHashSet<>();
@@ -176,8 +216,11 @@ public final class WayfindingSigns {
                     .ifPresent(stop -> destinations.add(network.stationName(stop.stationId())));
         }
         List<WayfindingRenderer.Mark> marks = marks(network, lineIds);
+        String name = label(network, station, List.of(platform), lineIds);
         if (narrow) {
-            return new WayfindingRenderer.Side(marks.size() > 1 ? marks.subList(0, 1) : marks, shortName(name), null);
+            // A pylon has room for one thing each way: the track's number, or a subway platform's bullet.
+            List<WayfindingRenderer.Mark> first = marks.size() > 1 ? marks.subList(0, 1) : marks;
+            return new WayfindingRenderer.Side(first, own ? shortName(name) : marks.isEmpty() ? number : "", null);
         }
         if (destinations.isEmpty()) {
             return new WayfindingRenderer.Side(marks, name, null);
@@ -191,26 +234,23 @@ public final class WayfindingSigns {
         List<WayfindingRenderer.Row> rows = new ArrayList<>();
         for (Line line : network.linesCallingAt(station.id())) {
             Set<String> destinations = new LinkedHashSet<>();
-            Set<String> platforms = new LinkedHashSet<>();
+            // Only platforms with names of their own are listed: the row is already the line.
+            Set<String> platformIds = new LinkedHashSet<>();
             for (Service service : line.services().values()) {
                 int index = callingIndex(service, station.id(), List.of());
                 if (index < 0) {
                     continue;
                 }
                 Stop stop = service.stop(index);
-                if (stop.platformId() != null) {
-                    station.platform(stop.platformId()).map(Platform::displayName).ifPresent(platforms::add);
+                if (stop.platformId() != null && named(station, stop.platformId())) {
+                    platformIds.add(stop.platformId());
                 }
                 service.destinationFrom(index).filter(next -> !next.stationId().equals(station.id()))
                         .ifPresent(next -> destinations.add("to " + network.stationName(next.stationId())));
             }
             String text = destinations.isEmpty() ? line.name() : "to " + joinAnd(destinations.stream().map(d -> d.substring(3)).toList());
-            List<String> platformIds = new ArrayList<>();
-            for (String name : platforms) {
-                station.platforms().values().stream().filter(p -> p.displayName().equals(name)).findFirst()
-                        .ifPresent(p -> platformIds.add(p.id()));
-            }
-            rows.add(new WayfindingRenderer.Row(List.of(mark(line)), text, platforms.isEmpty() ? null : platformNames(station, platformIds), false));
+            rows.add(new WayfindingRenderer.Row(List.of(mark(line)), text,
+                    platformIds.isEmpty() ? null : platformNames(station, new ArrayList<>(platformIds)), false));
         }
         List<Transfer> transfers = network.transfersAt(station.id());
         if (!transfers.isEmpty()) {

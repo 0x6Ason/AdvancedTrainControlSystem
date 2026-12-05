@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed
+
+- Wayfinding signs call a platform known only by its number, as at a subway station, by the lines
+  that stop there instead of "Platform 1": the line's name under "to" where it goes, its bullet on
+  a narrow pylon, and no platform list on the `lines` panel. A platform given a name of its own
+  ("Track 13") keeps it.
+
 ## 0.2.5 (2026-12-05)
 
 ### Fixed

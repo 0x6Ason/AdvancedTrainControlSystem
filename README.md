@@ -443,12 +443,15 @@ or a script, name the frames instead with a last word `box=world,x1,y1,z1,x2,y2,
 - **Wayfinding signs** follow New York's subway signs, like the station name sign: white on black
   under a white pinstripe, route bullets, a plain arrow on the side it points to. A platform sign
   reads the network, so it changes by itself as lines and services change: the bullets of the
-  lines whose services stop at those platforms, "to" where they go from here and the platforms'
-  names (before any service stops there, just the names). The `lines` panel lists every line at
-  the station with its destinations and platforms, then each transfer with its lines and walking
-  time. A long row of frames keeps a sign on one line; a squarer one stacks the words under the
-  arrow and bullets. A `pair` sign names two platforms, the left one first, each with its arrow;
-  on a narrow pylon it shows their numbers one above the other.
+  lines whose services stop at those platforms, "to" where they go from here and what the
+  platforms are called. A platform given a name of its own (`/atcs station platform gc 13 Track 13`,
+  as at a mainline terminal) is called by it; one known only by its number, as at a
+  subway station, is called by the lines that stop there, never "Platform 1" (before any service
+  stops there, its number is all there is). The `lines` panel lists every line at the station with
+  its destinations and named platforms, then each transfer with its lines and walking time. A long
+  row of frames keeps a sign on one line; a squarer one stacks the words under the arrow and
+  bullets. A `pair` sign names two platforms, the left one first, each with its arrow; on a narrow
+  pylon it shows their track numbers, or a subway platform's bullet, one above the other.
 - **Network map** on a wall is a diagram in the manner of the New York and Hong Kong maps: stations
   keep their compass order on an even grid, links run straight or at 45 degrees with rounded bends,
   lines sharing a link run side by side, an express is drawn on its local line, interchanges are

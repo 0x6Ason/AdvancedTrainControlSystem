@@ -157,6 +157,39 @@ class WayfindingSignsTest {
         assertTrue(hasColour(WayfindingSigns.draw(pair, network, gc, 640, 128), GREEN));
     }
 
+    @Test
+    void subwayPlatformsAreCalledByTheirLinesAndNamedTracksKeepTheirNames() {
+        Service up = Service.of(ServiceKey.parse("6/up"), "Uptown", List.of(Stop.of("south"), Stop.parse("lex:1"), Stop.of("north")));
+        Service down = Service.of(ServiceKey.parse("6/down"), "Downtown", List.of(Stop.of("north"), Stop.parse("lex:2"), Stop.of("south")));
+        Station lex = new Station("lex", "Lexington Av", Map.of("1", Platform.of("1"), "2", Platform.of("2"), "3", Platform.of("3"),
+                "4", Platform.of("4").withName("Track 4")), null);
+        Network network = Network.builder().station(lex).station(Station.of("north", "North End")).station(Station.of("south", "South Ferry"))
+                .line(new Line("6", "Lexington Av Local", "6", GREEN, ordered("up", up, "down", down), null)).build();
+        assertFalse(WayfindingSigns.named(lex, "1"));
+        assertTrue(WayfindingSigns.named(lex, "4"));
+        // Known only by its number: called by the line that stops there, never "Platform 1".
+        assertEquals("Lexington Av Local", WayfindingSigns.label(network, lex, List.of("1"), java.util.Set.of("6")));
+        // No line stops there yet: its number is all there is.
+        assertEquals("Platforms 1 & 3", WayfindingSigns.label(network, lex, List.of("1", "3"), java.util.Set.of()));
+        // A name of its own is kept.
+        assertEquals("Track 4", WayfindingSigns.label(network, lex, List.of("4"), java.util.Set.of("6")));
+        WayfindingRenderer.Side wide = WayfindingSigns.side(network, lex, "1", 640, 128);
+        assertEquals("to North End", wide.text());
+        assertEquals("Lexington Av Local", wide.note());
+        WayfindingRenderer.Side pylon = WayfindingSigns.side(network, lex, "2", 128, 256);
+        assertEquals("", pylon.text(), "a pylon shows the bullet, not a number");
+        assertEquals(List.of(new WayfindingRenderer.Mark("6", GREEN)), pylon.marks());
+        assertTrue(hasColour(WayfindingSigns.draw(new Display("lex-sign", Display.Kind.SIGN, "lex", List.of("1", "2"), null, 1, 2,
+                List.of(new Display.Frame(new BlockPos("world", 0, 0, 0), 0, 0, 1)), List.of(), null, List.of("pair"), null),
+                network, lex, 128, 256), GREEN), "the 6's bullet on the pylon");
+        // The lines panel lists no platforms for the 6: its row is the line.
+        List<WayfindingRenderer.Row> rows = WayfindingSigns.lines(network, lex);
+        assertEquals("to North End & South Ferry", rows.get(0).text());
+        assertEquals(null, rows.get(0).note());
+        // Grand Central's named tracks are still listed.
+        assertEquals("Tracks 31 & 32", WayfindingSigns.lines(network(), network().station("gc").orElseThrow()).get(0).note());
+    }
+
     private static boolean hasColour(BufferedImage image, int rgb) {
         for (int y = 0; y < image.getHeight(); y++) {
             for (int x = 0; x < image.getWidth(); x++) {
