@@ -32,6 +32,44 @@ final class DisplayCommands {
     private DisplayCommands() {
     }
 
+    /** The frames named on the command line with {@code box=world,x1,y1,z1,x2,y2,z2}, for the console. */
+    private static final ThreadLocal<Box> BOX = new ThreadLocal<>();
+    /** The word {@code far}: the display is always sent to players, however far (landmarks). */
+    private static final ThreadLocal<Boolean> FAR = new ThreadLocal<>();
+
+    /**
+     * Lets a frame command name its frames with a {@code box=world,x1,y1,z1,x2,y2,z2} word instead
+     * of a wand selection, so it can be run from the console or a script.
+     */
+    private static Node.Action boxed(Node.Action action) {
+        return context -> {
+            List<String> kept = new ArrayList<>();
+            Box box = null;
+            boolean far = false;
+            for (String word : context.args()) {
+                if (word.equalsIgnoreCase("far")) {
+                    far = true;
+                } else if (word.toLowerCase(Locale.ROOT).startsWith("box=")) {
+                    try {
+                        box = Box.parse(word.substring(4));
+                    } catch (IllegalArgumentException exception) {
+                        throw new CommandError(exception.getMessage());
+                    }
+                } else {
+                    kept.add(word);
+                }
+            }
+            BOX.set(box);
+            FAR.set(far);
+            try {
+                action.run(new CommandContext(context.sender(), context.path(), kept.toArray(String[]::new)));
+            } finally {
+                BOX.remove();
+                FAR.remove();
+            }
+        };
+    }
+
     static Node wand(Support support) {
         return leaf("wand", MANAGE, "[pos1|pos2|clear|info]",
                 "Get the selection wand: left click and right click two corners, then place displays or footprints",
@@ -51,7 +89,7 @@ final class DisplayCommands {
         return group("display", MANAGE, "Pictures in item frames and hologram boards, placed with the wand",
                 leaf("roadmap", MANAGE, "<line[/service]> <station> [platform] [left|right] [strip|rows|column]",
                         "Fill the selected item frames with the line's diagram and 'you are here'; left or right is the way trains leave",
-                        context -> roadmap(support, context), (context, index) -> switch (index) {
+                        boxed(context -> roadmap(support, context)), (context, index) -> switch (index) {
                             case 0 -> {
                                 List<String> keys = new ArrayList<>(support.lineIds());
                                 keys.addAll(support.serviceKeys());
@@ -66,18 +104,28 @@ final class DisplayCommands {
                         }),
                 leaf("logo", MANAGE, "<station> [new-york|hong-kong] [note...]",
                         "Fill the selected item frames with the station's name sign; text after it goes on a smaller line under the name",
-                        context -> logo(support, context), (context, index) -> switch (index) {
+                        boxed(context -> logo(support, context)), (context, index) -> switch (index) {
                             case 0 -> support.stationIds();
                             case 1 -> List.of("new-york", "hong-kong");
                             default -> List.of();
                         }),
                 leaf("board", MANAGE, "<station> [platform...]",
                         "Fill the selected item frames with a departure board picture that keeps updating",
-                        context -> board(support, context), stationThenPlatforms),
+                        boxed(context -> board(support, context)), stationThenPlatforms),
                 leaf("map", MANAGE, "[station]", "Fill the selected item frames with the network map, marking the station",
-                        context -> networkMap(support, context), (context, index) -> index == 0 ? support.stationIds() : List.of()),
+                        boxed(context -> networkMap(support, context)), (context, index) -> index == 0 ? support.stationIds() : List.of()),
                 leaf("status", MANAGE, "", "Fill the selected item frames with a service status panel of every line",
-                        context -> status(support, context)),
+                        boxed(context -> status(support, context))),
+                leaf("sign", MANAGE, "<station> [platform...] [pair|lines|exit|text] [left|right|up|down|up-left|up-right|down-left|down-right] [words...]",
+                        "Fill the selected item frames with a New York style wayfinding sign: platforms with the lines that stop and where they go, two platforms each way (pair), the station's lines and transfers, an exit, or your own words ({line} for a bullet, | for a smaller second line)",
+                        boxed(context -> sign(support, context)), (context, index) -> {
+                            if (index == 0) {
+                                return support.stationIds();
+                            }
+                            List<String> words = new ArrayList<>(support.platformIds(context.argOr(0, "")));
+                            words.addAll(List.of("lines", "pair", "exit", "text", "left", "right", "up", "down", "up-left", "up-right", "down-left", "down-right"));
+                            return words;
+                        }),
                 leaf("hologram", MANAGE, "<station> [platform...]",
                         "Put a floating departure board at the selection's centre, or where you look",
                         context -> hologram(support, context), stationThenPlatforms),
@@ -235,6 +283,57 @@ final class DisplayCommands {
         fill(support, context, Display.Kind.STATUS, null, List.of(), null, "Service status", "Service status panel", List.of(), null);
     }
 
+    private static final List<String> ARROWS = List.of("left", "right", "up", "down", "up-left", "up-right", "down-left", "down-right");
+
+    /**
+     * {@code sign <station> [platform...] [lines|exit|text] [arrow] [words...]}: platforms and the
+     * mode and arrow words may come in any order; everything from the first other word on is the
+     * sign's own text.
+     */
+    private static void sign(Support support, CommandContext context) throws CommandError {
+        Station station = support.station(context.arg(0));
+        List<String> platforms = new ArrayList<>();
+        List<String> options = new ArrayList<>();
+        String mode = null;
+        int index = 1;
+        for (; index < context.size(); index++) {
+            String word = context.arg(index).toLowerCase(Locale.ROOT);
+            String platform = Support.id("platform", word);
+            if (station.platforms().containsKey(platform) && mode == null) {
+                platforms.add(platform);
+            } else if (List.of("lines", "exit", "text", "platform", "pair").contains(word) && mode == null) {
+                mode = word;
+            } else if (ARROWS.contains(word) || (word.startsWith("arrow-") && ARROWS.contains(word.substring(6)))) {
+                options.removeIf(option -> option.startsWith("arrow-"));
+                options.add(word.startsWith("arrow-") ? word : "arrow-" + word);
+            } else {
+                break;
+            }
+        }
+        String words = context.size() > index ? context.restOr(index, "") : null;
+        if (mode == null) {
+            mode = words != null ? "text" : platforms.isEmpty() ? "lines" : "platform";
+        }
+        if (mode.equals("pair") && platforms.size() != 2) {
+            throw new CommandError("A pair sign names two platforms, the left one first: /atcs display sign "
+                    + station.id() + " 14 13 pair");
+        }
+        if (mode.equals("platform") && platforms.isEmpty()) {
+            throw new CommandError("Name the platforms the sign points to, for example /atcs display sign "
+                    + station.id() + " 1 2 left");
+        }
+        options.add(mode);
+        String what = switch (mode) {
+            case "lines" -> "Lines and transfers panel of " + station.name();
+            case "exit" -> "Exit sign at " + station.name();
+            case "text" -> "Sign '" + words + "' at " + station.name();
+            case "pair" -> "Pair sign of " + station.name() + " " + String.join(" and ", platforms);
+            default -> "Platform sign of " + station.name() + " " + String.join(", ", platforms);
+        };
+        fill(support, context, Display.Kind.SIGN, station.id(), mode.equals("platform") || mode.equals("pair") ? platforms : List.of(), null,
+                station.name() + " sign", what, options, words);
+    }
+
     private static List<String> platforms(Station station, CommandContext context, int from) throws CommandError {
         List<String> platforms = new ArrayList<>();
         for (int index = from; index < context.size(); index++) {
@@ -250,19 +349,35 @@ final class DisplayCommands {
     private static void fill(Support support, CommandContext context, Display.Kind kind, @Nullable String stationId,
                              List<String> platforms, @Nullable ServiceKey service, String label, String what,
                              List<String> options, @Nullable String note) throws CommandError {
-        Player player = context.player();
-        Box selection = selection(support, player);
+        Box given = BOX.get();
+        org.bukkit.World world;
+        Box selection;
+        if (given != null) {
+            world = org.bukkit.Bukkit.getWorld(given.world());
+            if (world == null) {
+                throw new CommandError("No world named '" + given.world() + "'");
+            }
+            selection = given;
+        } else {
+            Player player = context.player();
+            selection = selection(support, player);
+            world = player.getWorld();
+        }
         Network network = support.network();
         if (!support.store.writable()) {
             throw new CommandError("network.yml has errors; fix them and /atcs reload before adding displays");
         }
         DisplayService.FrameGrid grid;
         try {
-            grid = support.displays().frames(player.getWorld(), selection, network);
+            grid = support.displays().frames(world, selection, network);
         } catch (DisplayService.DisplayException exception) {
             throw new CommandError(exception.getMessage());
         }
         String id = freeId(network, (stationId == null ? "" : stationId + "-") + kind.key());
+        if (Boolean.TRUE.equals(FAR.get()) && !options.contains("far")) {
+            options = new ArrayList<>(options);
+            options.add("far");
+        }
         Display display = support.displays().createFrames(id, kind, stationId, platforms, service, grid, label, options, note);
         support.edit(current -> current.toBuilder().display(display).build());
         Chat.success(context.sender(), what + " is now display " + id + " on " + grid.columns() + " x " + grid.rows()

@@ -155,7 +155,7 @@ public final class RoadmapRenderer {
         Font small = Draw.of(Fonts.SEMIBOLD, h * 0.3);
         double toWidth = Draw.width(g, small, to);
         Font big = Draw.of(Fonts.BOLD, Draw.fit(g, Fonts.BOLD, plan.toward(), Math.max(10, room - toWidth), h * 0.44));
-        String detail = plan.loop() ? plan.lineName() + "  ·  loop" : plan.lineName() + "  ·  " + plan.serviceName();
+        String detail = plan.loop() ? plan.lineName() + ", loop" : plan.lineName() + ", " + plan.serviceName();
         Font detailFont = Draw.of(Fonts.SEMIBOLD, h * 0.27);
         double used = toWidth + Draw.width(g, big, plan.toward());
         if (!to.isEmpty()) {

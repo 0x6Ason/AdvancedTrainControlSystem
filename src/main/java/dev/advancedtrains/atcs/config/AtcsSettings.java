@@ -67,11 +67,19 @@ public record AtcsSettings(
      * @param hongKongSigns  station signs in the Hong Kong manner unless a display says otherwise
      *                       (white with a band of line colours) rather than the New York one
      * @param boardAnimation the flaps of departure boards turn to new departures
+     * @param culling        frames are only sent to players who can see them
+     * @param cullDistance   how far a small display carries; bigger ones carry further
+     * @param cullSight      whether a display must also be in sight (not behind walls or floors)
      */
     public record Displays(boolean fixFrames, int hologramDepartures, double hologramScale, boolean hologramSeeThrough,
-                           boolean hongKongSigns, boolean boardAnimation) {
+                           boolean hongKongSigns, boolean boardAnimation, boolean culling, double cullDistance, boolean cullSight) {
         public Displays(boolean fixFrames, int hologramDepartures, double hologramScale, boolean hologramSeeThrough) {
-            this(fixFrames, hologramDepartures, hologramScale, hologramSeeThrough, false, true);
+            this(fixFrames, hologramDepartures, hologramScale, hologramSeeThrough, false, true, true, 48, true);
+        }
+
+        public Displays(boolean fixFrames, int hologramDepartures, double hologramScale, boolean hologramSeeThrough,
+                        boolean hongKongSigns, boolean boardAnimation) {
+            this(fixFrames, hologramDepartures, hologramScale, hologramSeeThrough, hongKongSigns, boardAnimation, true, 48, true);
         }
     }
 
@@ -218,7 +226,10 @@ public record AtcsSettings(
                 reader.decimal("displays.hologram.scale", 1.0, 0.25, 8),
                 reader.bool("displays.hologram.see-through", false),
                 reader.enumeration("displays.sign-style", SignStyle.NEW_YORK, SignStyle.class) == SignStyle.HONG_KONG,
-                reader.bool("displays.board-animation", true));
+                reader.bool("displays.board-animation", true),
+                reader.bool("displays.culling.enabled", true),
+                reader.decimal("displays.culling.distance", 48, 8, 256),
+                reader.bool("displays.culling.line-of-sight", true));
         Timing timing = new Timing(
                 reader.decimal("timing.smoothing", 0.3, 0.01, 1),
                 reader.integer("timing.save-interval-minutes", 5, 1, 1440),

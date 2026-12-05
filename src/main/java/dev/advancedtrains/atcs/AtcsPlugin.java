@@ -152,6 +152,9 @@ public final class AtcsPlugin extends JavaPlugin implements Support.PluginContro
     @Override
     public void onDisable() {
         stopEditor();
+        if (displays != null) {
+            displays.close();
+        }
         if (fareService != null && fareService.rides() != null) {
             fareService.rides().stop();
         }
@@ -610,7 +613,8 @@ public final class AtcsPlugin extends JavaPlugin implements Support.PluginContro
         lines.add("Indicator signs: " + runtime.indicators().size() + " loaded, " + runtime.indicators().lit() + " lit");
         if (!network.displays().isEmpty() && displays != null) {
             lines.add("Displays: " + network.displays().size() + " on " + displays.attachedMaps() + " map(s), holding "
-                    + Math.max(1, displays.memoryBytes() / 1024) + " KB");
+                    + Math.max(1, displays.memoryBytes() / 1024) + " KB"
+                    + (displays.culledFrames() > 0 ? "; " + displays.culledFrames() + " frame(s) not sent to players too far away" : ""));
         }
         if (runtime.blocks().size() > 0 || !runtime.control().manualHolds().isEmpty()) {
             lines.add("Blocks occupied: " + runtime.blocks().size() + "; trains held by hand: " + runtime.control().manualHolds().size());

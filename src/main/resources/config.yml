@@ -53,6 +53,16 @@ displays:
   # The flaps of departure boards turn through the alphabet to new departures, as at an airport.
   # Off, a board changes at once (and sends players fewer map updates).
   board-animation: true
+  # Every map in an item frame costs players a little drawing time, even behind walls and floors,
+  # and a big station stacks hundreds of them over several levels. With culling on, a display is
+  # only sent to players who can see it: within `distance` blocks for a small sign (a bigger
+  # display carries ten blocks per frame along its longer side) and, with line-of-sight, not
+  # behind walls or floors. Someone on the upper platforms is not sent the signs of the levels
+  # below. A display made with the word `far` (a station name on a facade) is always sent.
+  culling:
+    enabled: true
+    distance: 48
+    line-of-sight: true
   hologram:
     # How many departures a hologram board lists.
     departures: 5

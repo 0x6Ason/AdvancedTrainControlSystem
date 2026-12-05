@@ -277,7 +277,7 @@ public final class SplitFlapRenderer {
         x += Draw.width(g, title, heading) + h * 0.45;
         double room = clockX - x - h * 0.4;
         Font place = Draw.of(Fonts.SEMIBOLD, h * 0.36);
-        String where = platforms == null || platforms.isBlank() ? station : station + "  ·  " + platforms;
+        String where = platforms == null || platforms.isBlank() ? station : station + "     " + platforms;
         if (Draw.width(g, place, where) > room) {
             where = station;
         }

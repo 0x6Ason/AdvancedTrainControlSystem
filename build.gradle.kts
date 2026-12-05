@@ -139,6 +139,16 @@ val generateDocs by tasks.registering(JavaExec::class) {
 // Renders sample displays (roadmap, board, map, status, logo) into docs/images/displays from the
 // staging network fixture, for the documentation. Not checked by a test: text rendering differs
 // slightly between JDKs.
+val livePreviews by tasks.registering(JavaExec::class) {
+    group = "documentation"
+    description = "Renders the map, status panel and signs from a real network.yml: -Pnetwork=<file> -Pout=<dir>."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("dev.advancedtrains.atcs.display.LivePreviews")
+    args((project.findProperty("network") ?: "network.yml").toString(), (project.findProperty("out") ?: "build/live-previews").toString())
+    workingDir = projectDir
+}
+
 val generatePreviews by tasks.registering(JavaExec::class) {
     group = "documentation"
     description = "Renders sample display pictures under docs/images/displays."

@@ -36,7 +36,7 @@ public final class StationSignRenderer {
     }
 
     /**
-     * @param note a smaller line under the name, for example {@code Platform 2 · to Main St.}, or null
+     * @param note a smaller line under the name, for example {@code Platform 2, to Main St.}, or null
      */
     public static BufferedImage draw(String name, List<LineMark> lines, @Nullable String note, Style style, int width, int height) {
         BufferedImage image = Draw.canvas(width, height, style == Style.MTA ? BLACK : MTR_PAPER);

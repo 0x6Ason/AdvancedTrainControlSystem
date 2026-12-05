@@ -96,7 +96,7 @@ final class StationCommands {
                             case 1 -> support.platformIds(context.argOr(0, ""));
                             default -> List.of();
                         }),
-                leaf("locate", MANAGE, "<station>", "Show the station on maps where you stand",
+                leaf("locate", MANAGE, "<station> [world x y z]", "Show the station on maps where you stand, or at the given block",
                         context -> locate(support, context), (context, index) -> index == 0 ? support.stationIds() : List.of()),
                 leaf("map", MANAGE, "<station> pin <column> <row>|unpin|hide|show|label <left|right|above|below|auto>",
                         "Adjust the station on the website's diagram: pin it to a cell, hide it, or put its name on one side",
@@ -675,9 +675,20 @@ final class StationCommands {
 
     private static void locate(Support support, CommandContext context) throws CommandError {
         Station station = support.station(context.arg(0));
-        Location location = context.player().getLocation();
-        BlockPos position = new BlockPos(location.getWorld().getName(),
-                location.getBlockX(), location.getBlockY(), location.getBlockZ());
+        BlockPos position;
+        if (context.size() >= 5) {
+            // From the console: /atcs station locate <station> <world> <x> <y> <z>
+            try {
+                position = new BlockPos(context.arg(1), Integer.parseInt(context.arg(2)), Integer.parseInt(context.arg(3)),
+                        Integer.parseInt(context.arg(4)));
+            } catch (NumberFormatException exception) {
+                throw new CommandError("Use /atcs station locate <station> [world x y z]");
+            }
+        } else {
+            Location location = context.player().getLocation();
+            position = new BlockPos(location.getWorld().getName(),
+                    location.getBlockX(), location.getBlockY(), location.getBlockZ());
+        }
         support.edit(current -> current.toBuilder().station(station.withLocation(position)).build());
         Chat.success(context.sender(), station.name() + " is shown on maps at " + position.coordinates());
     }

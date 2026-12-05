@@ -58,7 +58,7 @@ Stations and platforms.
 | `/atcs station footprint <station> [clear]` | `atcs.manage` | Make the wand selection the station's footprint: players inside it are at the station |
 | `/atcs station convert [confirm]` | `atcs.manage` | Turn the TrainCarts station signs of the platforms in network.yml into atcs station signs |
 | `/atcs station platform <station> <platform> [name...]` | `atcs.manage` | Create or rename a platform |
-| `/atcs station locate <station>` | `atcs.manage` | Show the station on maps where you stand |
+| `/atcs station locate <station> [world x y z]` | `atcs.manage` | Show the station on maps where you stand, or at the given block |
 | `/atcs station map <station> pin <column> <row>\|unpin\|hide\|show\|label <left\|right\|above\|below\|auto>` | `atcs.manage` | Adjust the station on the website's diagram: pin it to a cell, hide it, or put its name on one side |
 
 ## /atcs line
@@ -165,6 +165,7 @@ Pictures in item frames and hologram boards, placed with the wand.
 | `/atcs display board <station> [platform...]` | `atcs.manage` | Fill the selected item frames with a departure board picture that keeps updating |
 | `/atcs display map [station]` | `atcs.manage` | Fill the selected item frames with the network map, marking the station |
 | `/atcs display status` | `atcs.manage` | Fill the selected item frames with a service status panel of every line |
+| `/atcs display sign <station> [platform...] [pair\|lines\|exit\|text] [left\|right\|up\|down\|up-left\|up-right\|down-left\|down-right] [words...]` | `atcs.manage` | Fill the selected item frames with a New York style wayfinding sign: platforms with the lines that stop and where they go, two platforms each way (pair), the station's lines and transfers, an exit, or your own words ({line} for a bullet, \| for a smaller second line) |
 | `/atcs display hologram <station> [platform...]` | `atcs.manage` | Put a floating departure board at the selection's centre, or where you look |
 | `/atcs display face <display>` | `atcs.manage` | Turn a hologram board to face you, and keep it so |
 | `/atcs display export <display>` | `atcs.manage` | Save what a display shows as a picture in the plugin's exports folder |

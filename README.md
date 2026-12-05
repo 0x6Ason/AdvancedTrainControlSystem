@@ -424,6 +424,11 @@ Pictures on map items in item frames, and floating hologram boards, placed where
 /atcs display board main 1                     (a split-flap departure board that keeps updating)
 /atcs display map main                         (the network map, marking Main St.)
 /atcs display status                           (every line and whether it runs)
+/atcs display sign main 1 2 left               (wayfinding: the lines that stop at platforms 1 and 2 and where they go, arrow left)
+/atcs display sign main 2 1 pair               (two platforms each way, as over an island: platform 2 to the left, 1 to the right)
+/atcs display sign main lines                  (a panel of every line at Main St. with its destinations, then the transfers)
+/atcs display sign main exit up 86 St Plaza    (an exit sign)
+/atcs display sign main down {6} {7} Lower Level | Tracks 21-34   (your own words: {line} is a bullet, | starts a smaller line)
 /atcs display hologram main 1                  (a floating departure board facing you, at the selection's centre or where you look)
 /atcs display face <id> | export <id> | list | remove <id> | redraw
 /atcs map                                      (a hand-held map of the railway that shows where you are)
@@ -432,7 +437,24 @@ Pictures on map items in item frames, and floating hologram boards, placed where
 Hang the item frames first, as many as you like in a rectangle on one wall. ATCS fills them as one
 picture, fixes the frames so players cannot turn or empty them (`displays.fix-frames`), records
 the display under `displays:` in `network.yml` and draws it again after a restart. When WorldEdit
-is installed its selection is used instead of the wand's whenever you have one.
+is installed its selection is used instead of the wand's whenever you have one. From the console
+or a script, name the frames instead with a last word `box=world,x1,y1,z1,x2,y2,z2`.
+
+- **Wayfinding signs** follow New York's subway signs, like the station name sign: white on black
+  under a white pinstripe, route bullets, a plain arrow on the side it points to. A platform sign
+  reads the network, so it changes by itself as lines and services change: the bullets of the
+  lines whose services stop at those platforms, "to" where they go from here and the platforms'
+  names (before any service stops there, just the names). The `lines` panel lists every line at
+  the station with its destinations and platforms, then each transfer with its lines and walking
+  time. A long row of frames keeps a sign on one line; a squarer one stacks the words under the
+  arrow and bullets. A `pair` sign names two platforms, the left one first, each with its arrow;
+  on a narrow pylon it shows their numbers one above the other.
+- **Network map** on a wall is a diagram in the manner of the New York and Hong Kong maps: stations
+  keep their compass order on an even grid, links run straight or at 45 degrees with rounded bends,
+  lines sharing a link run side by side, an express is drawn on its local line, interchanges are
+  white rings, names stand clear of the lines, the line bullets close the map. A hand-held copy
+  (`/atcs map`) keeps the true geography so it can show where you are; add `geographic` to a wall
+  map for the same.
 
 - **Departure board**: an airport's split-flap board, one flap per letter. The columns follow the
   width (the platform from three frames, BOARDING and DELAYED from five; a narrower board colours

@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+### Added
+
+- Wayfinding signs in the New York manner (`/atcs display sign`), drawn like the station name
+  sign: a platform sign with the bullets of the lines that stop there and "to" where they go,
+  worked out from the network so it follows the railway as it changes; `pair`, two platforms each
+  way as over an island (on a narrow pylon, their numbers one above the other); `lines`, a panel of
+  the station's lines with their destinations and platforms, then its transfers with walking time;
+  `exit`; and `text`, your own words with `{line}` for a bullet and `|` for a smaller second line.
+  Arrows `left`, `right`, `up`, `down` and the four diagonals.
+- Display culling (`displays.culling`): a display is only sent to players who can see it, within
+  reach (a bigger display carries further) and not behind solid walls or floors, so a station with
+  hundreds of signs keeps its frame rate for players without culling mods. A display goes again
+  only after ten seconds out of sight; `far` on a display command keeps a landmark always sent.
+- Frame displays take a last word `box=world,x1,y1,z1,x2,y2,z2` instead of a wand selection, so
+  they can be made from the console or a script; `/atcs station locate <station> world x y z`
+  likewise.
+
+### Changed
+
+- A network map on a wall is a diagram in the manner of the New York and Hong Kong maps:
+  stations in compass order on an even grid, straight and 45 degree links with rounded bends,
+  lines that share a link side by side, an express drawn on its local line, interchanges as white
+  rings, names clear of the lines and the line bullets at the foot. A hand-held map keeps the true
+  geography for its cursor; `geographic` keeps it on a wall.
+- The service status panel is drawn like the signs: black under a white pinstripe, bullets and
+  line names, a green or amber state.
+- Display text no longer uses middle dots as separators (the board heading, a roadmap's line and
+  service).
+
 ### Fixed
 
 - Riding a train no longer lags the server every few ticks with junction priority on: the

@@ -102,6 +102,7 @@ public final class DisplayService {
     private final Map<String, String> liveSignatures = new HashMap<>();
     private final Map<String, UUID> hologramEntities = new HashMap<>();
     private Map<String, Display> currentDisplays = Map.of();
+    private final FrameCulling culling;
     private boolean staticDirty = true;
     private int drawnPathsVersion = -1;
 
@@ -124,11 +125,24 @@ public final class DisplayService {
         this.logos = logos;
         this.settings = settings;
         this.hologramKey = new NamespacedKey(plugin, "hologram");
+        this.culling = new FrameCulling(plugin, () -> currentDisplays.values());
+        culling.configure(settings.culling(), settings.cullDistance(), settings.cullSight());
     }
 
     public void reconfigure(AtcsSettings.Displays newSettings) {
         settings = newSettings;
+        culling.configure(settings.culling(), settings.cullDistance(), settings.cullSight());
         redrawAll();
+    }
+
+    /** On disable: every frame hidden by culling is shown again. */
+    public void close() {
+        culling.close();
+    }
+
+    /** Frames currently not sent to players because they are too far or on another level. */
+    public int culledFrames() {
+        return culling.hiddenCount();
     }
 
     /** The network changed: static pictures are drawn again on the next tick. */
@@ -238,21 +252,34 @@ public final class DisplayService {
                     mosaic = StationSignRenderer.draw(station.name(), lines, display.note(), signStyle(display), width, height);
                 }
             }
-            case STATUS -> {
-                List<DisplayRenderer.StatusRow> rows = new ArrayList<>();
-                for (Line line : network.lines().values()) {
-                    rows.add(new DisplayRenderer.StatusRow(line.shortName(), line.color(), line.name(), line.suspension()));
+            case SIGN -> {
+                Station station = network.station(display.stationId()).orElse(null);
+                if (station == null) {
+                    return;
                 }
-                mosaic = DisplayRenderer.status("Service status", rows, width, height);
+                mosaic = WayfindingSigns.draw(display, network, station, width, height);
+            }
+            case STATUS -> {
+                List<WayfindingRenderer.Status> rows = new ArrayList<>();
+                for (Line line : network.lines().values()) {
+                    rows.add(new WayfindingRenderer.Status(new WayfindingRenderer.Mark(line.shortName(), line.color()), line.name(),
+                            line.suspension() == null ? null : "Suspended: " + line.suspension()));
+                }
+                mosaic = WayfindingRenderer.status("Service Status", rows, width, height);
             }
             case MAP -> {
                 world = mapWorld(display, network, locator);
                 if (world == null) {
                     return;
                 }
-                DisplayRenderer.NetworkMap map = networkMap(network, paths, locator, world, display.stationId(), width, height);
-                mosaic = map.image();
-                projection = map.projection();
+                if (!display.frames().isEmpty() && !display.option("geographic")) {
+                    // A map on a wall is the diagram; a hand-held copy keeps the true geography for its cursor.
+                    mosaic = schematic(network, locator, world, display.stationId(), width, height);
+                } else {
+                    DisplayRenderer.NetworkMap map = networkMap(network, paths, locator, world, display.stationId(), width, height);
+                    mosaic = map.image();
+                    projection = map.projection();
+                }
             }
             default -> {
                 return;
@@ -342,6 +369,31 @@ public final class DisplayService {
             counts.merge(point.position().world(), 1, Integer::sum);
         }
         return counts.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null);
+    }
+
+    private static BufferedImage schematic(Network network, StationLocator locator, String world, @Nullable String hereId,
+                                           int width, int height) {
+        List<SchematicMapRenderer.MapStation> stations = new ArrayList<>();
+        for (MapGeometry.StationPoint point : MapGeometry.stations(network, locator)) {
+            if (point.position().world().equals(world)) {
+                stations.add(new SchematicMapRenderer.MapStation(point.station().id(), point.station().name(),
+                        point.position().x() + 0.5, point.position().z() + 0.5));
+            }
+        }
+        List<SchematicMapRenderer.MapLine> lines = new ArrayList<>();
+        for (Line line : network.lines().values()) {
+            List<List<String>> runs = new ArrayList<>();
+            for (Service service : line.services().values()) {
+                List<String> run = new ArrayList<>();
+                service.stops().forEach(stop -> run.add(stop.stationId()));
+                if (service.circular() && run.size() > 2) {
+                    run.add(run.get(0));
+                }
+                runs.add(run);
+            }
+            lines.add(new SchematicMapRenderer.MapLine(line.id(), line.shortName(), line.name(), line.color(), runs, line.suspended()));
+        }
+        return SchematicMapRenderer.draw("Railway Map", lines, stations, hereId, width, height);
     }
 
     private static DisplayRenderer.NetworkMap networkMap(Network network, TrackPaths paths, StationLocator locator, String world,

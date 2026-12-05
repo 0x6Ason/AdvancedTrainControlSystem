@@ -67,6 +67,23 @@ public final class DisplayPreviews {
             lines.add(new DisplayRenderer.MapLine(network.line(service.key().lineId()).orElseThrow().color(), points));
         }
         write(out, "map-2x2", DisplayRenderer.networkMap("", lines, stations, "main", 256, 256).image());
+        // Wayfinding signs: direction signs generated from the platforms' services, a panel of the
+        // station's lines and transfers, and free signs with bullets.
+        List<WayfindingRenderer.Mark> marks = network.linesCallingAt("main").stream()
+                .map(line -> new WayfindingRenderer.Mark(line.shortName(), line.color())).toList();
+        write(out, "wayfinding-direction-6x1", WayfindingRenderer.direction(WayfindingRenderer.Arrow.LEFT, marks,
+                "to Old Village St. & 1st Street", "Platform 1", 768, 128));
+        write(out, "wayfinding-up-4x1", WayfindingRenderer.direction(WayfindingRenderer.Arrow.UP, marks.subList(0, 1),
+                "Upper Level", "Tracks 11-18", 512, 128));
+        write(out, "wayfinding-exit-3x1", WayfindingRenderer.direction(WayfindingRenderer.Arrow.RIGHT, List.of(),
+                "Exit", "86 St Plaza", 384, 128));
+        write(out, "wayfinding-down-2x2", WayfindingRenderer.direction(WayfindingRenderer.Arrow.DOWN_LEFT, marks,
+                "Lower Level trains", null, 256, 256));
+        write(out, "wayfinding-panel-6x4", WayfindingRenderer.panel("Main St.", "Lines and transfers", List.of(
+                new WayfindingRenderer.Row(marks.subList(0, 1), "to Old Village St. · to New Village St.", "Platforms 1, 2", false),
+                new WayfindingRenderer.Row(marks.subList(1, Math.min(2, marks.size())), "to 1st Street", "Platform 3", false),
+                WayfindingRenderer.Row.heading("Transfer"),
+                new WayfindingRenderer.Row(marks, "Golden Islands", "3 min walk", false)), 768, 512));
         System.out.println("wrote previews to " + out);
     }
 

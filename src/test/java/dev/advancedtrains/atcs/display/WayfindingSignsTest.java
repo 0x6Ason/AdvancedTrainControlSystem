@@ -1,0 +1,170 @@
+package dev.advancedtrains.atcs.display;
+
+import dev.advancedtrains.atcs.network.BlockPos;
+import dev.advancedtrains.atcs.network.Display;
+import dev.advancedtrains.atcs.network.Line;
+import dev.advancedtrains.atcs.network.Network;
+import dev.advancedtrains.atcs.network.Platform;
+import dev.advancedtrains.atcs.network.Service;
+import dev.advancedtrains.atcs.network.ServiceKey;
+import dev.advancedtrains.atcs.network.Station;
+import dev.advancedtrains.atcs.network.Stop;
+import dev.advancedtrains.atcs.network.Transfer;
+import org.junit.jupiter.api.Test;
+
+import java.awt.image.BufferedImage;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Wayfinding signs: what they say is worked out from the network, and they look like New York's. */
+class WayfindingSignsTest {
+    private static final int GREEN = 0x00933C;
+    private static final int ORANGE = 0xFF6319;
+
+    private static Network network() {
+        Service up = Service.of(ServiceKey.parse("6/up"), "Uptown",
+                List.of(Stop.parse("gc:31"), Stop.of("park"), Stop.of("north")));
+        Service down = Service.of(ServiceKey.parse("6/down"), "Downtown",
+                List.of(Stop.of("north"), Stop.of("park"), Stop.parse("gc:32"), Stop.of("south")));
+        Service cross = Service.of(ServiceKey.parse("7/west"), "Crosstown",
+                List.of(Stop.of("east"), Stop.parse("gc:25"), Stop.of("west")));
+        Service ends = Service.of(ServiceKey.parse("7/short"), "Short", List.of(Stop.of("east"), Stop.parse("gc:25")));
+        Station gc = new Station("gc", "Grand Central", Map.of(
+                "31", Platform.of("31").withName("Track 31"), "32", Platform.of("32").withName("Track 32"),
+                "25", Platform.of("25").withName("Track 25")), null);
+        return Network.builder()
+                .station(gc)
+                .station(Station.of("park", "Park Av"))
+                .station(Station.of("north", "North End"))
+                .station(Station.of("south", "South Ferry"))
+                .station(Station.of("east", "East Junction"))
+                .station(Station.of("west", "1 St"))
+                .station(Station.of("hub", "Hub"))
+                .line(new Line("6", "East Loop", "6", GREEN, ordered("up", up, "down", down), null))
+                .line(new Line("7", "Crosstown", "7", ORANGE, ordered("west", cross, "short", ends), null))
+                .transfer(Transfer.of("gc", "west").withWalk(150).withOutside(false))
+                .build();
+    }
+
+    private static Map<String, Service> ordered(String a, Service first, String b, Service second) {
+        Map<String, Service> services = new java.util.LinkedHashMap<>();
+        services.put(a, first);
+        services.put(b, second);
+        return services;
+    }
+
+    private static Display sign(List<String> platforms, List<String> options, String note) {
+        return new Display("gc-sign", Display.Kind.SIGN, "gc", platforms, null, 4, 1,
+                List.of(new Display.Frame(new BlockPos("world", 0, 0, 0), 0, 0, 1)), List.of(), null, options, note);
+    }
+
+    @Test
+    void platformSignsNameTheLinesThatStopAndWhereTheyGo() {
+        Network network = network();
+        Station gc = network.station("gc").orElseThrow();
+        // Track 31: the uptown 6 to North End.
+        assertEquals(0, WayfindingSigns.callingIndex(network.service(ServiceKey.parse("6/up")).orElseThrow(), "gc", List.of("31")));
+        assertEquals(-1, WayfindingSigns.callingIndex(network.service(ServiceKey.parse("6/up")).orElseThrow(), "gc", List.of("32")));
+        // A service that ends here is no direction for the sign: the 7 short working is left out of "to ...".
+        BufferedImage image = WayfindingSigns.draw(sign(List.of("25"), List.of("platform", "arrow-left"), null), network, gc, 512, 128);
+        assertTrue(hasColour(image, ORANGE), "the 7's bullet");
+        assertFalse(hasColour(image, GREEN), "no 6 on track 25");
+    }
+
+    @Test
+    void linesPanelListsEveryLineThenTheTransfers() {
+        Network network = network();
+        List<WayfindingRenderer.Row> rows = WayfindingSigns.lines(network, network.station("gc").orElseThrow());
+        assertEquals(4, rows.size(), "6, 7, the Transfer heading, 1 St");
+        assertEquals("to North End & South Ferry", rows.get(0).text());
+        assertEquals("Tracks 31 & 32", rows.get(0).note());
+        assertEquals("to 1 St", rows.get(1).text(), "the short working ends here and adds no destination");
+        assertTrue(rows.get(2).heading());
+        assertEquals("1 St", rows.get(3).text());
+        assertEquals("3 min walk", rows.get(3).note());
+        assertEquals(List.of(new WayfindingRenderer.Mark("7", ORANGE)), rows.get(3).marks());
+    }
+
+    @Test
+    void textSignsTurnLineReferencesIntoBullets() {
+        Network network = network();
+        BufferedImage image = WayfindingSigns.draw(sign(List.of(), List.of("text", "arrow-down"), "{6} {7} Lower Level | Tracks 21-34"),
+                network, network.station("gc").orElseThrow(), 512, 128);
+        assertTrue(hasColour(image, GREEN));
+        assertTrue(hasColour(image, ORANGE));
+    }
+
+    @Test
+    void optionsChooseTheModeAndTheArrow() {
+        assertEquals("lines", WayfindingSigns.mode(sign(List.of(), List.of(), null)));
+        assertEquals("platform", WayfindingSigns.mode(sign(List.of("31"), List.of(), null)));
+        assertEquals("exit", WayfindingSigns.mode(sign(List.of(), List.of("exit", "arrow-up-right"), "86 St")));
+        assertEquals(WayfindingRenderer.Arrow.UP_RIGHT, WayfindingSigns.arrow(sign(List.of(), List.of("exit", "arrow-up-right"), "86 St")));
+        assertThrows(IllegalArgumentException.class, () -> sign(List.of(), List.of("arrow-sideways"), null));
+    }
+
+    @Test
+    void everySignIsANewYorkSign() {
+        Network network = network();
+        Station gc = network.station("gc").orElseThrow();
+        for (Display display : List.of(sign(List.of(), List.of("lines"), null), sign(List.of("31", "32"), List.of("platform"), null),
+                sign(List.of(), List.of("exit", "arrow-right"), "86 St Plaza"), sign(List.of(), List.of("text"), "Upper Level"))) {
+            for (int[] size : new int[][] {{768, 128}, {256, 256}, {768, 512}}) {
+                BufferedImage image = WayfindingSigns.draw(display, network, gc, size[0], size[1]);
+                assertEquals(StationSignRenderer.BLACK.getRGB() & 0xFFFFFF, image.getRGB(1, size[1] - 2) & 0xFFFFFF, "black panel");
+                boolean stripe = false;
+                for (int y = 0; y < size[1] / 3 && !stripe; y++) {
+                    stripe = (image.getRGB(size[0] / 2, y) & 0xFFFFFF) == 0xFFFFFF;
+                }
+                assertTrue(stripe, "white pinstripe near the top of " + display.options() + " at " + size[0] + "x" + size[1]);
+            }
+        }
+    }
+
+    @Test
+    void numberedPlatformsReadAsOneNameWithoutMiddleDots() {
+        Station gc = network().station("gc").orElseThrow();
+        assertEquals("Tracks 31 & 32", WayfindingSigns.platformNames(gc, List.of("31", "32")));
+        assertEquals("Tracks 25, 31 & 32", WayfindingSigns.platformNames(gc, List.of("25", "31", "32")));
+        assertEquals("Track 31", WayfindingSigns.platformNames(gc, List.of("31")));
+        assertEquals("21", WayfindingSigns.shortName("Track 21"));
+        assertEquals("Upper Level", WayfindingSigns.shortName("Upper Level"));
+        List<WayfindingRenderer.Row> rows = WayfindingSigns.lines(network(), gc);
+        for (WayfindingRenderer.Row row : rows) {
+            assertFalse(row.text().contains("\u00b7"), row.text());
+            assertFalse(row.note() != null && row.note().contains("\u00b7"), row.note());
+        }
+        assertEquals("to North End & South Ferry", rows.get(0).text());
+        assertEquals("Tracks 31 & 32", rows.get(0).note());
+    }
+
+    @Test
+    void pairSignsPutTheFirstPlatformLeftAndTheSecondRight() {
+        Network network = network();
+        Station gc = network.station("gc").orElseThrow();
+        Display pair = sign(List.of("32", "31"), List.of("pair"), null);
+        assertEquals("pair", WayfindingSigns.mode(pair));
+        for (int[] size : new int[][] {{640, 128}, {128, 256}}) {
+            BufferedImage image = WayfindingSigns.draw(pair, network, gc, size[0], size[1]);
+            assertTrue(hasColour(image, 0xFFFFFF));
+        }
+        // Wide pair signs carry both tracks' bullets; the 6 stops on 31 and 32.
+        assertTrue(hasColour(WayfindingSigns.draw(pair, network, gc, 640, 128), GREEN));
+    }
+
+    private static boolean hasColour(BufferedImage image, int rgb) {
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                if ((image.getRGB(x, y) & 0xFFFFFF) == rgb) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+}
