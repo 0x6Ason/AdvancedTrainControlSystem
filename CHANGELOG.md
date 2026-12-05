@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- With display culling on, signs could come back into view as empty frames: the game only sends a
+  map's picture when it changes, so a client that had lost it was never sent it again. A display
+  coming into view is now sent with its pictures, and frames left hidden by an earlier copy of the
+  plugin (before a reload) are found and shown.
+
 ## 0.2.4 (2026-12-05)
 
 ### Added

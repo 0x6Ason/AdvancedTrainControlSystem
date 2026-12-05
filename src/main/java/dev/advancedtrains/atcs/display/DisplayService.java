@@ -125,7 +125,10 @@ public final class DisplayService {
         this.logos = logos;
         this.settings = settings;
         this.hologramKey = new NamespacedKey(plugin, "hologram");
-        this.culling = new FrameCulling(plugin, () -> currentDisplays.values());
+        this.culling = new FrameCulling(plugin, () -> currentDisplays.values(), id -> {
+            TileRenderer renderer = renderers.get(id);
+            return renderer != null && renderer.pixels != null;
+        });
         culling.configure(settings.culling(), settings.cullDistance(), settings.cullSight());
     }
 

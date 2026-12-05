@@ -9,6 +9,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.Player;
+import org.bukkit.map.MapView;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.BoundingBox;
@@ -23,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 
 /**
@@ -35,7 +37,9 @@ import java.util.function.Supplier;
  * opaque blocks hide it (glass, bars, chains, lamps, slabs and stairs do not). It is hidden again only
  * after it has been out of sight for {@link #LINGER_TICKS} and a fifth beyond its reach, so turning
  * or stepping aside never makes signs blink. A display with the {@code far} option is always sent,
- * for landmarks. Only changes go to the client.
+ * for landmarks. Only changes go to the client, but a display coming into view is sent with its
+ * pictures. Whether a player is sent a frame is read from the server each time ({@code canSee}), so
+ * hides left by an earlier copy of the plugin are found and undone.
  */
 public final class FrameCulling {
     /** Game ticks between checks. */
@@ -45,20 +49,26 @@ public final class FrameCulling {
 
     private final Plugin plugin;
     private final Supplier<Collection<Display>> displays;
+    /** Whether a map has its picture drawn, so it is worth sending. */
+    private final IntPredicate drawn;
+    /** The displays each player has been sent the pictures of since they last came into view. */
+    private final Map<UUID, Set<String>> delivered = new HashMap<>();
     private double distance;
     private boolean lineOfSight;
     private boolean enabled;
-    /** Frames hidden from each player, by block. */
-    private final Map<UUID, Set<BlockPos>> hidden = new HashMap<>();
+    /** Frames this copy of the plugin may have hidden from someone. */
+    private final Set<BlockPos> managed = new HashSet<>();
+    private int culledFrames;
     private final Map<BlockPos, UUID> frameIds = new HashMap<>();
     /** When each player last saw each display, in ticks of this task. */
     private final Map<UUID, Map<String, Long>> lastSeen = new HashMap<>();
     private long now;
     private @Nullable BukkitTask task;
 
-    public FrameCulling(Plugin plugin, Supplier<Collection<Display>> displays) {
+    public FrameCulling(Plugin plugin, Supplier<Collection<Display>> displays, IntPredicate drawn) {
         this.plugin = plugin;
         this.displays = displays;
+        this.drawn = drawn;
     }
 
     /** Applies the settings; starts or stops the checks. */
@@ -99,18 +109,42 @@ public final class FrameCulling {
                 display.frames().forEach(frame -> current.add(frame.at()));
             }
         }
+        Map<BlockPos, ItemFrame> entities = new HashMap<>();
+        for (BlockPos at : current) {
+            ItemFrame entity = frame(at);
+            if (entity != null) {
+                entities.put(at, entity);
+            }
+        }
+        // Frames of a display taken down are seen by everyone again.
+        for (BlockPos at : new ArrayList<>(managed)) {
+            if (current.contains(at)) {
+                continue;
+            }
+            ItemFrame entity = frame(at);
+            if (entity != null) {
+                Bukkit.getOnlinePlayers().forEach(player -> player.showEntity(plugin, entity));
+                managed.remove(at);
+            } else if (loaded(at)) {
+                managed.remove(at);
+            }
+        }
+        managed.addAll(entities.keySet());
+        Set<ItemFrame> stale = new HashSet<>();
         Set<UUID> online = new HashSet<>();
+        int culled = 0;
         for (Player player : Bukkit.getOnlinePlayers()) {
             online.add(player.getUniqueId());
             Location eye = player.getEyeLocation();
             String world = eye.getWorld().getName();
-            Set<BlockPos> hid = hidden.computeIfAbsent(player.getUniqueId(), id -> new HashSet<>());
             Map<String, Long> seenAt = lastSeen.computeIfAbsent(player.getUniqueId(), id -> new HashMap<>());
+            Set<String> sent = delivered.computeIfAbsent(player.getUniqueId(), id -> new HashSet<>());
             for (Display display : withFrames) {
                 if (!display.frames().get(0).at().world().equals(world)) {
                     continue;
                 }
-                boolean shown = !hid.contains(display.frames().get(0).at());
+                ItemFrame first = entities.get(display.frames().get(0).at());
+                boolean shown = first != null && player.canSee(first);
                 double reach = reach(display, distance) * (shown ? 1.2 : 1.0);
                 boolean show;
                 if (display.option("far")) {
@@ -126,37 +160,67 @@ public final class FrameCulling {
                     show = shown && last != null && now - last < LINGER_TICKS;
                 }
                 for (Display.Frame frame : display.frames()) {
-                    BlockPos at = frame.at();
-                    if (show != hid.contains(at)) {
-                        continue;
-                    }
-                    ItemFrame entity = frame(at);
+                    ItemFrame entity = entities.get(frame.at());
                     if (entity == null) {
                         continue;
                     }
-                    if (show) {
+                    // What the player is sent (canSee) is the truth, not a list kept here: a hide this copy
+                    // of the plugin does not know of is still found and undone.
+                    boolean sees = player.canSee(entity);
+                    if (show && !sees) {
                         player.showEntity(plugin, entity);
-                        hid.remove(at);
-                    } else {
+                        if (!player.canSee(entity)) {
+                            stale.add(entity);
+                        }
+                    } else if (!show && sees) {
                         player.hideEntity(plugin, entity);
-                        hid.add(at);
+                    }
+                    if (!show) {
+                        culled++;
                     }
                 }
-            }
-            // Frames of a display taken down are shown again.
-            for (BlockPos at : new ArrayList<>(hid)) {
-                if (!current.contains(at)) {
-                    ItemFrame entity = frame(at);
-                    if (entity != null) {
-                        player.showEntity(plugin, entity);
-                    }
-                    hid.remove(at);
+                if (!show) {
+                    sent.remove(display.id());
+                } else if (!sent.contains(display.id()) && pictures(player, display, entities)) {
+                    sent.add(display.id());
                 }
             }
         }
-        hidden.keySet().retainAll(online);
+        // Still hidden after being shown: hidden by an earlier copy of the plugin, before a reload, which
+        // only that copy could show again. Turning the frame's default visibility off and back on clears
+        // every player's hides of it; players who should not see it lose it again on the next check.
+        for (ItemFrame entity : stale) {
+            entity.setVisibleByDefault(false);
+            entity.setVisibleByDefault(true);
+        }
+        culledFrames = culled;
         lastSeen.keySet().retainAll(online);
+        delivered.keySet().retainAll(online);
         frameIds.keySet().retainAll(current);
+    }
+
+    /**
+     * Sends a display's pictures to a player as it comes into view. The game sends a map's picture only
+     * when it changes, and a client that lost it (or never got it, after a reload or a frame shown again)
+     * shows an empty frame until the next change. False while a picture is not drawn yet.
+     */
+    private boolean pictures(Player player, Display display, Map<BlockPos, ItemFrame> entities) {
+        for (Display.Frame frame : display.frames()) {
+            if (!drawn.test(frame.map())) {
+                return false;
+            }
+        }
+        for (Display.Frame frame : display.frames()) {
+            if (!entities.containsKey(frame.at())) {
+                continue;
+            }
+            @SuppressWarnings("deprecation")
+            MapView view = Bukkit.getMap(frame.map());
+            if (view != null) {
+                player.sendMap(view);
+            }
+        }
+        return true;
     }
 
     /** Whether any of a few points across the display (corners and middle) can be seen from the eyes. */
@@ -208,30 +272,31 @@ public final class FrameCulling {
         return true;
     }
 
-    /** Shows every hidden frame again and stops; on disable or when culling is turned off. */
+    /** Shows every frame again and stops; on disable or when culling is turned off. */
     public void close() {
         if (task != null) {
             task.cancel();
             task = null;
         }
-        for (Map.Entry<UUID, Set<BlockPos>> entry : hidden.entrySet()) {
-            Player player = Bukkit.getPlayer(entry.getKey());
-            if (player == null) {
-                continue;
-            }
-            for (BlockPos at : entry.getValue()) {
-                ItemFrame entity = frame(at);
-                if (entity != null) {
-                    player.showEntity(plugin, entity);
-                }
+        for (BlockPos at : managed) {
+            ItemFrame entity = frame(at);
+            if (entity != null) {
+                Bukkit.getOnlinePlayers().forEach(player -> player.showEntity(plugin, entity));
             }
         }
-        hidden.clear();
+        managed.clear();
+        delivered.clear();
+        culledFrames = 0;
     }
 
-    /** How many frames are hidden from players now, for the status line. */
+    /** How many frames are not sent to players now, for the status line. */
     public int hiddenCount() {
-        return hidden.values().stream().mapToInt(Set::size).sum();
+        return culledFrames;
+    }
+
+    private static boolean loaded(BlockPos at) {
+        World world = Bukkit.getWorld(at.world());
+        return world != null && world.isChunkLoaded(at.x() >> 4, at.z() >> 4);
     }
 
     private @Nullable ItemFrame frame(BlockPos at) {
