@@ -204,6 +204,9 @@ control:
   off-route-trains: pass
   # How long a train waits at a station sign that gives no time of its own.
   dwell-seconds: 10
+  # The same for the trains of a train line (/atcs line kind <line> train): a train stands longer
+  # at a station than a subway does.
+  train-dwell-seconds: 20
   # Minimum time between two departures of the same line from the same platform, for every station
   # sign without a 'gap' of its own. 0 switches it off.
   headway-seconds: 0

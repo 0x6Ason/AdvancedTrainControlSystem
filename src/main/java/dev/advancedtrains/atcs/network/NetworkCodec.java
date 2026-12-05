@@ -29,7 +29,9 @@ public final class NetworkCodec {
             "",
             "Edit with /atcs commands in game, or edit this file and run /atcs reload.",
             "Stops are written as station, station:platform, or ~station for a station a",
-            "service runs through without stopping. Triggers and board signs are world,x,y,z.",
+            "service runs through without stopping; station:11-18 or station:11/12/14 gives each",
+            "train one of those tracks, a free one. A line with kind: train runs trains (they",
+            "wait longer at stations); others are subways. Triggers and board signs are world,x,y,z.",
             "Transfers are walks between nearby stations: between: [a, b], walk in seconds or",
             "m:ss (left out: estimated from the distance), outside: false for a passage that",
             "stays inside the stations.",
@@ -385,7 +387,8 @@ public final class NetworkCodec {
                     node.getString("short-name", ""),
                     Colors.parse(node.getString("color", "#FFFFFF")),
                     services,
-                    suspension == null || suspension.isBlank() ? null : suspension);
+                    suspension == null || suspension.isBlank() ? null : suspension,
+                    Line.Kind.parse(node.getString("kind", "subway")));
         } catch (IllegalArgumentException exception) {
             errors.add(path + ": " + exception.getMessage());
             return null;
@@ -752,6 +755,9 @@ public final class NetworkCodec {
             node.set("color", Colors.format(line.color()));
             if (line.suspension() != null) {
                 node.set("suspended", line.suspension());
+            }
+            if (line.kind() != Line.Kind.SUBWAY) {
+                node.set("kind", line.kind().key());
             }
             ConfigurationSection services = node.createSection("services");
             for (Service service : line.services().values()) {

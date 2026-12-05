@@ -161,6 +161,8 @@ public final class RailwayRuntime {
     private record Reservation(String train, Instant until) {
     }
     private static final Duration RESERVATION = Duration.ofMinutes(3);
+    /** The track each train was given at its next station, where that stop names several. */
+    private final Map<String, PlatformRef> givenTracks = new HashMap<>();
     /** Where each loaded train is and how fast it moves, refreshed every second. */
     private record TrainState(String world, double x, double y, double z, double speed, Instant at, @Nullable Instant standingSince) {
     }
@@ -872,7 +874,10 @@ public final class RailwayRuntime {
             }
             return null;
         }
-        StationControl.Plan plan = StationControl.Plan.of(options, rules.rules());
+        JourneySnapshot standing = tracker.snapshot(train.name()).orElse(null);
+        Line.Kind kind = standing == null || standing.service() == null ? Line.Kind.SUBWAY
+                : store.network().line(standing.service().lineId()).map(Line::kind).orElse(Line.Kind.SUBWAY);
+        StationControl.Plan plan = StationControl.Plan.of(options, rules.rules(), kind);
         if (!plan.hasTimetable()) {
             // A service's own timetable applies where its trains start.
             JourneySnapshot journey = tracker.snapshot(train.name()).orElse(null);
@@ -1360,6 +1365,7 @@ public final class RailwayRuntime {
                 ? journey.service()
                 : ServiceResolver.resolve(train.info(), network).orElse(null);
         String next = null;
+        String nextPlatform = null;
         if (key != null) {
             Service service = network.service(key).orElse(null);
             if (service != null) {
@@ -1367,11 +1373,12 @@ public final class RailwayRuntime {
                         : journey.phase() == JourneyPhase.COMPLETED ? -1
                         : service.nextIndex(journey.lastIndex());
                 next = index < 0 ? null : service.stop(index).stationId();
+                nextPlatform = index < 0 ? null : track(train.name(), service.stop(index));
             }
         }
         boolean toDepot = ServiceResolver.isDepotBound(train.info().tags());
         Optional<SwitchRules.Rule> rule = rules.pick(new SwitchRules.Context(key, next, toDepot,
-                platform -> platformFree(platform, train.name())), network);
+                platform -> platformFree(platform, train.name()), nextPlatform), network);
         rule.flatMap(SwitchRules.Rule::freePlatform).ifPresent(platform ->
                 reservations.put(platform, new Reservation(train.name(), clock.instant().plus(RESERVATION))));
         Optional<Heading> heading = rule.map(SwitchRules.Rule::heading);
@@ -1382,8 +1389,63 @@ public final class RailwayRuntime {
         return heading;
     }
 
-    /** Whether no train stands at the platform and no other train was sent there lately. */
+    /**
+     * The track a train is to use at a stop: the planned platform, or, where the stop names several
+     * tracks, the one the train was given. A train is given one the first time this is asked, the
+     * first of the stop's tracks that is free (nothing standing there, no other train given it or
+     * sent there), else the first no other train was given, else the first; it keeps it until it
+     * has called there. Null for a stop that names no platform.
+     */
+    @Nullable String track(String trainName, Stop stop) {
+        if (!stop.hasChoice()) {
+            return stop.platformId();
+        }
+        PlatformRef given = givenTracks.get(trainName);
+        if (given != null && given.stationId().equals(stop.stationId()) && stop.platforms().contains(given.platformId())) {
+            return given.platformId();
+        }
+        givenTracks.keySet().removeIf(name -> tracker.snapshot(name).isEmpty() && !name.equals(trainName));
+        PlatformRef chosen = null;
+        for (String platform : stop.platforms()) {
+            PlatformRef candidate = new PlatformRef(stop.stationId(), platform);
+            if (platformFree(candidate, trainName)) {
+                chosen = candidate;
+                break;
+            }
+        }
+        if (chosen == null) {
+            for (String platform : stop.platforms()) {
+                PlatformRef candidate = new PlatformRef(stop.stationId(), platform);
+                if (givenTracks.entrySet().stream().noneMatch(entry -> !entry.getKey().equals(trainName) && entry.getValue().equals(candidate))) {
+                    chosen = candidate;
+                    break;
+                }
+            }
+        }
+        if (chosen == null) {
+            chosen = new PlatformRef(stop.stationId(), stop.platformId());
+        }
+        givenTracks.put(trainName, chosen);
+        estimates = null;
+        if (debug) {
+            logger.info("[debug] " + trainName + " is given " + chosen + " of " + stop.format());
+        }
+        return chosen.platformId();
+    }
+
+    /** The track a train was given at a station, or null. */
+    public @Nullable String givenTrack(String trainName, String stationId) {
+        PlatformRef given = givenTracks.get(trainName);
+        return given != null && given.stationId().equals(stationId) ? given.platformId() : null;
+    }
+
+    /** Whether no train stands at the platform and no other train was given it or sent there lately. */
     boolean platformFree(PlatformRef platform, String forTrain) {
+        for (Map.Entry<String, PlatformRef> given : givenTracks.entrySet()) {
+            if (!given.getKey().equals(forTrain) && given.getValue().equals(platform) && tracker.snapshot(given.getKey()).isPresent()) {
+                return false;
+            }
+        }
         for (JourneySnapshot journey : tracker.snapshots()) {
             if (!journey.trainId().equals(forTrain) && platform.equals(journey.platform())
                     && (journey.phase() == JourneyPhase.AT_STOP || journey.phase() == JourneyPhase.PASSING)) {
@@ -1417,7 +1479,7 @@ public final class RailwayRuntime {
             return;
         }
         Stop stop = service.stop(next);
-        String platform = stop.platformId();
+        String platform = track(train.name(), stop);
         if (platform == null) {
             platform = times.usualPlatform(service, next).orElse(null);
         }
@@ -1503,7 +1565,29 @@ public final class RailwayRuntime {
         }
     }
 
+    /**
+     * Gives a train its track at its next calling stop as soon as that stop is known, where the stop
+     * names several, so boards can show it and the switches on the way send the train there; the
+     * track it had at the stop it has now called at is let go.
+     */
+    private void giveNextTrack(String trainName, Network network) {
+        JourneySnapshot journey = tracker.snapshot(trainName).orElse(null);
+        Service service = journey == null || journey.service() == null ? null : network.service(journey.service()).orElse(null);
+        int next = service == null ? -1 : journey.nextCallingIndex(service);
+        if (next < 0) {
+            givenTracks.remove(trainName);
+            return;
+        }
+        Stop stop = service.stop(next);
+        if (!stop.hasChoice()) {
+            givenTracks.remove(trainName);
+            return;
+        }
+        track(trainName, stop);
+    }
+
     public void trainRemoved(String name) {
+        givenTracks.remove(name);
         offRouteVisits.remove(name);
         trips.ended(name);
         if (debug) {
@@ -1667,7 +1751,7 @@ public final class RailwayRuntime {
     private List<Departures.Departure> departures(String stationId, Predicate<String> platformFilter,
                                                   Collection<JourneySnapshot> journeys) {
         Instant now = clock.instant();
-        return Departures.from(stationId, platformFilter, journeys, store.network(), times, estimator(now), now);
+        return Departures.from(stationId, platformFilter, journeys, store.network(), times, estimator(now), now, this::givenTrack);
     }
 
     public TravelTimes times() {
@@ -1854,6 +1938,7 @@ public final class RailwayRuntime {
             }
         }
         inferService(train, network);
+        giveNextTrack(train.name(), network);
         if (settings.control().setDestinations()) {
             updateDestination(train, network);
         }

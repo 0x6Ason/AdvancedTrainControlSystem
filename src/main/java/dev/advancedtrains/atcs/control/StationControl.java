@@ -1,5 +1,6 @@
 package dev.advancedtrains.atcs.control;
 
+import dev.advancedtrains.atcs.network.Line;
 import dev.advancedtrains.atcs.network.Network;
 import dev.advancedtrains.atcs.network.PlatformRef;
 import dev.advancedtrains.atcs.network.Service;
@@ -58,6 +59,8 @@ public final class StationControl {
      *                            never block a platform for good
      * @param evenSpacing         whether a train catching up the one in front is held so gaps equalise
      * @param evenMaxHoldSeconds  the most even spacing adds to a stop
+     * @param trainDwellSeconds   how long a train of a train line ({@code kind: train}) waits when the
+     *                            sign gives no time; trains stand longer than subways
      */
     public record Rules(
             Policy unknownTrains,
@@ -67,8 +70,15 @@ public final class StationControl {
             boolean holdForSection,
             double maxHoldSeconds,
             boolean evenSpacing,
-            double evenMaxHoldSeconds) {
-        public static final Rules DEFAULT = new Rules(Policy.STOP, Policy.PASS, 10, 0, false, 180, false, EVEN_MAX_HOLD_DEFAULT);
+            double evenMaxHoldSeconds,
+            double trainDwellSeconds) {
+        public static final Rules DEFAULT = new Rules(Policy.STOP, Policy.PASS, 10, 0, false, 180, false, EVEN_MAX_HOLD_DEFAULT, 20);
+
+        public Rules(Policy unknownTrains, Policy offRouteTrains, double dwellSeconds, double headwaySeconds,
+                     boolean holdForSection, double maxHoldSeconds, boolean evenSpacing, double evenMaxHoldSeconds) {
+            this(unknownTrains, offRouteTrains, dwellSeconds, headwaySeconds, holdForSection, maxHoldSeconds, evenSpacing,
+                    evenMaxHoldSeconds, dwellSeconds);
+        }
 
         public Rules(Policy unknownTrains, Policy offRouteTrains, double dwellSeconds, double headwaySeconds,
                      boolean holdForSection, double maxHoldSeconds) {
@@ -106,8 +116,13 @@ public final class StationControl {
         }
 
         public static Plan of(StopOptions options, Rules rules) {
+            return of(options, rules, Line.Kind.SUBWAY);
+        }
+
+        /** The sign's options with the defaults filled in; a train line's default dwell is its own. */
+        public static Plan of(StopOptions options, Rules rules, Line.Kind kind) {
             return new Plan(
-                    options.hasDwell() ? options.dwellSeconds() : rules.dwellSeconds(),
+                    options.hasDwell() ? options.dwellSeconds() : kind == Line.Kind.TRAIN ? rules.trainDwellSeconds() : rules.dwellSeconds(),
                     options.heading(),
                     options.autoRoute(),
                     options.offset(),

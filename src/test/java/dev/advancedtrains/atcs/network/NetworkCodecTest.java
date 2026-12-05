@@ -336,4 +336,20 @@ class NetworkCodecTest {
         List<String> errors = codec.read(yaml).errors();
         assertEquals(5, errors.stream().filter(error -> error.contains("duplicate")).count(), errors::toString);
     }
+
+    @Test
+    void aLineRemembersWhetherItRunsTrainsAndStopsTheirTracks() {
+        Network network = dev.advancedtrains.atcs.TestNetworks.network(2, dev.advancedtrains.atcs.TestNetworks.service("r/in", "s1:1", "s2:1-2"));
+        network = network.toBuilder().line(network.line("r").orElseThrow().withKind(Line.Kind.TRAIN)).build();
+        NetworkCodec codec = new NetworkCodec();
+        String text = codec.write(network);
+        org.junit.jupiter.api.Assertions.assertTrue(text.contains("\n    kind: train"), text);
+        org.junit.jupiter.api.Assertions.assertTrue(text.contains("s2:1/2"), text);
+        Network back = codec.read(text).network();
+        org.junit.jupiter.api.Assertions.assertEquals(Line.Kind.TRAIN, back.line("r").orElseThrow().kind());
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of("1", "2"), back.service(ServiceKey.parse("r/in")).orElseThrow().stop(1).platforms());
+        Network subway = codec.read(codec.write(dev.advancedtrains.atcs.TestNetworks.network(2, dev.advancedtrains.atcs.TestNetworks.service("a/x", "s1", "s2")))).network();
+        org.junit.jupiter.api.Assertions.assertEquals(Line.Kind.SUBWAY, subway.line("a").orElseThrow().kind(), "a subway unless it says otherwise");
+        org.junit.jupiter.api.Assertions.assertFalse(codec.write(subway).contains("\n    kind:"), "nothing written for a subway");
+    }
 }

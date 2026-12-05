@@ -843,7 +843,7 @@
       var end = !svc.circular && (i === 0 || i === stops.length - 1);
       var platformOptions = '<option value="">Any platform</option>' + keys(st && st.platforms).map(function (pid) {
         return '<option value="' + esc(pid) + '"' + (stop.platform === pid ? ' selected' : '') + '>Platform ' + esc(pid) + '</option>';
-      }).join('') + (stop.platform && !(st && st.platforms && st.platforms[stop.platform]) ? '<option value="' + esc(stop.platform) + '" selected>' + esc(stop.platform) + ' (unknown)</option>' : '');
+      }).join('') + (stop.platform && !(st && st.platforms && st.platforms[stop.platform]) ? '<option value="' + esc(stop.platform) + '" selected>' + esc(stop.platform) + (/[-\/]/.test(stop.platform) ? ' (a free one)' : ' (unknown)') + '</option>' : '');
       html += '<li class="stop' + (stop.pass ? ' pass' : '') + (end ? ' end' : '') + (interchange ? ' interchange' : '') + '" data-index="' + i + '">'
         + '<button type="button" class="handle" aria-label="Move ' + esc(stationName(stop.station)) + ' (arrow keys)" title="Drag to reorder"></button>'
         + '<span class="rail-cell"><span class="dot"></span></span>'

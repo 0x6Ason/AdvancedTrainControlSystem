@@ -78,9 +78,11 @@ public final class Network {
                                 + " names unknown station '" + stop.stationId() + "'");
                         continue;
                     }
-                    if (stop.platformId() != null && !station.platforms().containsKey(stop.platformId())) {
-                        problems.add("Service " + service.key() + " stop " + (index + 1)
-                                + " names unknown platform '" + stop.platformId() + "' of " + station.id());
+                    for (String platform : stop.platforms()) {
+                        if (!station.platforms().containsKey(platform)) {
+                            problems.add("Service " + service.key() + " stop " + (index + 1)
+                                    + " names unknown platform '" + platform + "' of " + station.id());
+                        }
                     }
                     if (stop.stops()) {
                         callingLines.computeIfAbsent(station.id(), ignored -> new LinkedHashSet<>()).add(line);

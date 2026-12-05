@@ -17,6 +17,8 @@ import java.util.Optional;
  * @param color      RGB colour, for example {@code 0xE53935}
  * @param services   services keyed by service id, in display order
  * @param suspension passenger notice while the line is suspended, or {@code null} when running
+ * @param kind       a subway, whose trains keep to their platforms, or a train line, whose trains
+ *                   are given a free track where a stop names several and wait longer at stations
  */
 public record Line(
         String id,
@@ -24,7 +26,30 @@ public record Line(
         String shortName,
         int color,
         Map<String, Service> services,
-        @Nullable String suspension) {
+        @Nullable String suspension,
+        Kind kind) {
+
+    /** What runs on a line: a subway or trains. */
+    public enum Kind {
+        SUBWAY, TRAIN;
+
+        public String key() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
+
+        public static Kind parse(String text) {
+            for (Kind kind : values()) {
+                if (kind.key().equalsIgnoreCase(text.strip())) {
+                    return kind;
+                }
+            }
+            throw new IllegalArgumentException("'" + text + "' is not a kind of line: use subway or train");
+        }
+    }
+
+    public Line(String id, String name, String shortName, int color, Map<String, Service> services, @Nullable String suspension) {
+        this(id, name, shortName, color, services, suspension, Kind.SUBWAY);
+    }
 
     public Line {
         id = Ids.normalize("line", id);
@@ -48,6 +73,7 @@ public record Line(
         if (suspension != null) {
             suspension = suspension.strip();
         }
+        kind = Objects.requireNonNullElse(kind, Kind.SUBWAY);
     }
 
     public static Line of(String id, String name, int color) {
@@ -67,30 +93,38 @@ public record Line(
     }
 
     public Line withName(String newName) {
-        return new Line(id, newName, shortName, color, services, suspension);
+        return new Line(id, newName, shortName, color, services, suspension, kind);
     }
 
     public Line withShortName(String newShortName) {
-        return new Line(id, name, newShortName, color, services, suspension);
+        return new Line(id, name, newShortName, color, services, suspension, kind);
     }
 
     public Line withColor(int newColor) {
-        return new Line(id, name, shortName, newColor, services, suspension);
+        return new Line(id, name, shortName, newColor, services, suspension, kind);
     }
 
     public Line withSuspension(@Nullable String notice) {
-        return new Line(id, name, shortName, color, services, notice);
+        return new Line(id, name, shortName, color, services, notice, kind);
+    }
+
+    public Line withKind(Kind newKind) {
+        return new Line(id, name, shortName, color, services, suspension, newKind);
+    }
+
+    public boolean trains() {
+        return kind == Kind.TRAIN;
     }
 
     public Line withService(Service service) {
         Map<String, Service> updated = new LinkedHashMap<>(services);
         updated.put(service.key().serviceId(), service);
-        return new Line(id, name, shortName, color, updated, suspension);
+        return new Line(id, name, shortName, color, updated, suspension, kind);
     }
 
     public Line withoutService(String serviceId) {
         Map<String, Service> updated = new LinkedHashMap<>(services);
         updated.remove(serviceId);
-        return new Line(id, name, shortName, color, updated, suspension);
+        return new Line(id, name, shortName, color, updated, suspension, kind);
     }
 }

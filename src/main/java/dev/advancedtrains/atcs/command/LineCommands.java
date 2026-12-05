@@ -70,6 +70,21 @@ final class LineCommands {
                     support.edit(network -> network.toBuilder().line(line.withShortName(badge)).build());
                     Chat.success(context.sender(), "Line " + line.id() + " badge is now " + badge);
                 }, lines),
+                leaf("kind", MANAGE, "<line> <subway|train>",
+                        "Run the line as a subway (trains keep to their platforms) or as trains (given a free track where a stop names several, longer waits)",
+                        context -> {
+                            Line line = support.line(context.arg(0));
+                            Line.Kind kind;
+                            try {
+                                kind = Line.Kind.parse(context.arg(1));
+                            } catch (IllegalArgumentException exception) {
+                                throw new CommandError(exception.getMessage());
+                            }
+                            support.edit(network -> network.toBuilder().line(line.withKind(kind)).build());
+                            Chat.success(context.sender(), line.name() + (kind == Line.Kind.TRAIN
+                                    ? " runs trains: they are given a free track where a stop names several, and wait at stations for control.train-dwell-seconds"
+                                    : " is a subway: its trains keep to their platforms"));
+                        }, (context, index) -> index == 0 ? support.lineIds() : index == 1 ? List.of("subway", "train") : List.of()),
                 leaf("suspend", MANAGE, "<line> [notice...]", "Show a suspension notice to passengers and on boards", context -> {
                     Line line = support.line(context.arg(0));
                     String notice = context.restOr(1, "Please use alternative routes.");
@@ -165,6 +180,7 @@ final class LineCommands {
         sender.sendMessage(Chat.field("Id", line.id()));
         sender.sendMessage(Chat.field("Badge", Component.text(line.shortName(), TextColor.color(line.color()))));
         sender.sendMessage(Chat.field("Colour", Component.text(line.colorHex(), TextColor.color(line.color()))));
+        sender.sendMessage(Chat.field("Kind", line.trains() ? "trains (a free track where a stop names several)" : "subway"));
         if (line.suspended()) {
             sender.sendMessage(Chat.field("Suspended", Component.text(line.suspension(), NamedTextColor.RED)));
         }

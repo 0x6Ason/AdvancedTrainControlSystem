@@ -10,6 +10,7 @@ import dev.advancedtrains.atcs.network.NetworkStore;
 import dev.advancedtrains.atcs.network.PlatformRef;
 import dev.advancedtrains.atcs.network.Service;
 import dev.advancedtrains.atcs.network.ServiceKey;
+import dev.advancedtrains.atcs.operation.Departures;
 import dev.advancedtrains.atcs.operation.JourneyEvent;
 import dev.advancedtrains.atcs.operation.ServiceResolver;
 import dev.advancedtrains.atcs.operation.TrackPaths;
@@ -681,6 +682,67 @@ class RuntimeStressTest {
         assertTrue(!runtime.atDepot(l3), "L3 is in service");
         assertTrue(runtime.atDepot(l2), "L2 is taken out of the world");
         assertTrue(trains.stream().noneMatch(train -> train.name.equals("L2")));
+        runtime.stop();
+    }
+
+    /**
+     * A train line's stop naming several tracks: each train is given a free one as it sets off for
+     * the station, the switches and its TrainCarts destination send it there, boards show it, and a
+     * track is given again once its train has been and gone. Trains of a train line wait longer.
+     */
+    @Test
+    void trainsAreGivenAFreeTrackWhereTheirStopNamesSeveralAndWaitLonger() throws Exception {
+        ServiceKey key = ServiceKey.parse("r/in");
+        Network base = network(4, service("r/in", "s1:1", "s2:1", "s3:1-2", "s4:1"));
+        start(base.toBuilder().line(base.line("r").orElseThrow().withKind(dev.advancedtrains.atcs.network.Line.Kind.TRAIN)).build());
+        route(key, 0, point(100, 4), point(200, 4));
+        route(key, 1, point(200, 4), point(300, 4));
+        route(key, 2, point(300, 4), point(400, 4));
+        Service in = network.service(key).orElseThrow();
+        FakeTrain t1 = new FakeTrain("T1", in, 200, 4);
+        FakeTrain t2 = new FakeTrain("T2", in, 200, 4);
+        FakeTrain t3 = new FakeTrain("T3", in, 200, 4);
+        trains.addAll(List.of(t1, t2, t3));
+        for (FakeTrain train : trains) {
+            runtime.assign(train, key);
+        }
+        dev.advancedtrains.atcs.control.SwitchRules rules = dev.advancedtrains.atcs.control.SwitchRules.parse(
+                List.of("left s3:2", "right s3:1"));
+
+        clock.set(T0);
+        arrive(t1, 1, "");
+        assertTrue(t1.plan != null && t1.plan.dwellSeconds() == 20, "a train line waits control.train-dwell-seconds: " + t1.plan);
+        clock.set(T0.plusSeconds(22));
+        depart(t1);
+        assertTrue("1".equals(runtime.givenTrack("T1", "s3")), "the first free track: " + runtime.givenTrack("T1", "s3"));
+        assertTrue(t1.destination.equals("s3:1"), "TrainCarts is sent to it: " + t1.destination);
+        assertTrue(runtime.switchHeading(t1, rules).orElseThrow() == dev.advancedtrains.atcs.control.Heading.RIGHT, "switched to track 1");
+
+        clock.set(T0.plusSeconds(30));
+        arrive(t2, 1, "");
+        clock.set(T0.plusSeconds(52));
+        depart(t2);
+        assertTrue("2".equals(runtime.givenTrack("T2", "s3")), "track 1 is T1's, so T2 is given 2: " + runtime.givenTrack("T2", "s3"));
+        assertTrue(t2.destination.equals("s3:2"), t2.destination);
+        assertTrue(runtime.switchHeading(t2, rules).orElseThrow() == dev.advancedtrains.atcs.control.Heading.LEFT, "switched to track 2");
+        List<Departures.Departure> board = runtime.departures("s3", platform -> true);
+        assertTrue(board.stream().anyMatch(departure -> departure.trainId().equals("T1") && "1".equals(departure.platformId()))
+                && board.stream().anyMatch(departure -> departure.trainId().equals("T2") && "2".equals(departure.platformId())),
+                "the board shows each train's track: " + board);
+
+        // T1 stands on track 1 and track 2 is promised to T2: neither is free, so T3 is given the one
+        // no other train is coming to, track 1, which T1 will have left first.
+        clock.set(T0.plusSeconds(60));
+        arrive(t1, 2, "");
+        clock.set(T0.plusSeconds(70));
+        arrive(t3, 1, "");
+        clock.set(T0.plusSeconds(92));
+        depart(t3);
+        assertTrue("1".equals(runtime.givenTrack("T3", "s3")), "track 1: " + runtime.givenTrack("T3", "s3"));
+        clock.set(T0.plusSeconds(95));
+        depart(t1);
+        assertTrue(runtime.givenTrack("T1", "s3") == null, "T1 has called there and lets its track go");
+        assertTrue("2".equals(runtime.givenTrack("T2", "s3")), "T2 keeps its track");
         runtime.stop();
     }
 

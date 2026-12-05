@@ -1,5 +1,6 @@
 package dev.advancedtrains.atcs.network;
 
+import dev.advancedtrains.atcs.TestNetworks;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -83,5 +84,25 @@ class NetworkTest {
                 "1", new Platform("1", "", List.of(new BlockPos("world", 0, 60, 0))),
                 "2", new Platform("2", "", List.of(new BlockPos("world", 10, 64, 4)))), null);
         assertEquals(new BlockPos("world", 5, 62, 2), station.markerPosition().orElseThrow());
+    }
+
+    @Test
+    void aStopMayNameSeveralTracks() {
+        Stop run = Stop.parse("gc:11-18");
+        org.junit.jupiter.api.Assertions.assertEquals("11", run.platformId());
+        org.junit.jupiter.api.Assertions.assertEquals(List.of("11", "12", "13", "14", "15", "16", "17", "18"), run.platforms());
+        org.junit.jupiter.api.Assertions.assertTrue(run.hasChoice());
+        org.junit.jupiter.api.Assertions.assertEquals("gc:11-18", run.format());
+        Stop some = Stop.parse("~gc:14/11/east");
+        org.junit.jupiter.api.Assertions.assertEquals(List.of("14", "11", "east"), some.platforms());
+        org.junit.jupiter.api.Assertions.assertEquals("~gc:14/11/east", some.format());
+        org.junit.jupiter.api.Assertions.assertEquals("gc:1/2", Stop.parse("gc:1/2").format(), "two tracks are not a run");
+        org.junit.jupiter.api.Assertions.assertFalse(Stop.parse("gc:13").hasChoice());
+        org.junit.jupiter.api.Assertions.assertEquals("gc:13", Stop.parse("gc:13-13").format());
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> Stop.parse("gc:18-11"));
+        Network network = Network.builder().station(TestNetworks.station("s1", 2)).station(TestNetworks.station("s2", 2))
+                .line(Line.of("r", "R", 0).withService(TestNetworks.service("r/in", "s1:1", "s2:1-3"))).build();
+        org.junit.jupiter.api.Assertions.assertTrue(network.issues().stream().anyMatch(problem -> problem.contains("unknown platform '3'")),
+                "every track a stop names must exist: " + network.issues());
     }
 }

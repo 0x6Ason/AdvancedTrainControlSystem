@@ -108,4 +108,22 @@ class SwitchRulesTest {
         assertThrows(IllegalArgumentException.class, () -> SwitchRules.parse(List.of("", "")));
         assertThrows(IllegalArgumentException.class, () -> SwitchRules.parse(List.of("left bad!id")));
     }
+
+    @Test
+    void aRuleCanSendTrainsByTheTrackTheyAreToUse() {
+        dev.advancedtrains.atcs.network.Network network = dev.advancedtrains.atcs.TestNetworks.network(3,
+                dev.advancedtrains.atcs.TestNetworks.service("r/in", "s1:1", "s3:1-2"));
+        SwitchRules rules = SwitchRules.parse(java.util.List.of("left s3:2", "right S3:1", "continue *"));
+        org.junit.jupiter.api.Assertions.assertEquals("right s3:1", rules.rules().get(1).format());
+        dev.advancedtrains.atcs.network.ServiceKey key = dev.advancedtrains.atcs.network.ServiceKey.parse("r/in");
+        org.junit.jupiter.api.Assertions.assertEquals(Heading.LEFT, rules.pick(new SwitchRules.Context(key, "s3", false, p -> true, "2"), network)
+                .orElseThrow().heading());
+        org.junit.jupiter.api.Assertions.assertEquals(Heading.RIGHT, rules.pick(new SwitchRules.Context(key, "s3", false, p -> true, "1"), network)
+                .orElseThrow().heading());
+        org.junit.jupiter.api.Assertions.assertEquals(Heading.CONTINUE, rules.pick(new SwitchRules.Context(key, "s2", false, p -> true, "2"), network)
+                .orElseThrow().heading(), "track 2 of another station");
+        org.junit.jupiter.api.Assertions.assertTrue(rules.unknownSelectors(network).isEmpty(), rules.unknownSelectors(network)::toString);
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of("platform s3:7"),
+                SwitchRules.parse(java.util.List.of("left s3:7")).unknownSelectors(network));
+    }
 }

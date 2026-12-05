@@ -28,7 +28,8 @@ import java.util.function.Predicate;
 public record SwitchRules(List<Rule> rules) {
 
     public static final String HELP = "each line is a direction (left, right, continue, north, ...) followed by"
-            + " the trains it is for: a service (1/express), a line (1), the station they reach next (main), *,"
+            + " the trains it is for: a service (1/express), a line (1), the station they reach next (main), the track they"
+            + " are to use there (gc:13), *,"
             + " 'free main:2' (trains for main while platform 2 is free) or 'depot' (trains sent to the depot)";
 
     /** A selector for trains whose next station's platform is free: {@code free:<station>:<platform>}. */
@@ -38,9 +39,14 @@ public record SwitchRules(List<Rule> rules) {
 
     /** What a switch knows about the train in front of it. */
     public record Context(@Nullable ServiceKey service, @Nullable String nextStationId, boolean toDepot,
-                          Predicate<PlatformRef> platformFree) {
+                          Predicate<PlatformRef> platformFree, @Nullable String nextPlatformId) {
         public Context(@Nullable ServiceKey service, @Nullable String nextStationId) {
-            this(service, nextStationId, false, platform -> true);
+            this(service, nextStationId, false, platform -> true, null);
+        }
+
+        public Context(@Nullable ServiceKey service, @Nullable String nextStationId, boolean toDepot,
+                       Predicate<PlatformRef> platformFree) {
+            this(service, nextStationId, toDepot, platformFree, null);
         }
     }
 
@@ -78,6 +84,11 @@ public record SwitchRules(List<Rule> rules) {
             }
             if (train.toDepot()) {
                 return false;
+            }
+            if (selector.contains(":")) {
+                // gc:13: trains for gc that are to use track 13 there (planned, or given where the stop names several).
+                String[] parts = selector.split(":", 2);
+                return parts[0].equals(train.nextStationId()) && parts[1].equals(train.nextPlatformId());
             }
             if (selector.contains("/")) {
                 return train.service() != null && train.service().equals(ServiceKey.parse(selector));
@@ -155,6 +166,12 @@ public record SwitchRules(List<Rule> rules) {
                         throw new IllegalArgumentException("'free' needs the platform to fill, for example 'free main:2'");
                     }
                     selectors.add(FREE + Ids.normalize("station", parts[0]) + ":" + Ids.normalize("platform", parts[1]));
+                } else if (word.contains(":")) {
+                    String[] parts = word.split(":", 2);
+                    if (parts[0].isEmpty() || parts[1].isEmpty()) {
+                        throw new IllegalArgumentException("'" + word + "' should name a station and a track, for example gc:13");
+                    }
+                    selectors.add(Ids.normalize("station", parts[0]) + ":" + Ids.normalize("platform", parts[1]));
                 } else if (word.contains("/")) {
                     selectors.add(ServiceKey.parse(word).toString());
                 } else {
@@ -193,13 +210,18 @@ public record SwitchRules(List<Rule> rules) {
                     continue;
                 }
                 PlatformRef free = Rule.freePlatform(selector);
-                boolean known = free != null
-                        ? network.station(free.stationId()).flatMap(station -> station.platform(free.platformId())).isPresent()
+                if (free == null && selector.contains(":")) {
+                    String[] parts = selector.split(":", 2);
+                    free = new PlatformRef(parts[0], parts[1]);
+                }
+                PlatformRef named = free;
+                boolean known = named != null
+                        ? network.station(named.stationId()).flatMap(station -> station.platform(named.platformId())).isPresent()
                         : selector.contains("/")
                         ? network.service(ServiceKey.parse(selector)).isPresent()
                         : network.line(selector).isPresent() || network.station(selector).isPresent();
                 if (!known) {
-                    unknown.add(free != null ? "platform " + free : selector);
+                    unknown.add(named != null ? "platform " + named : selector);
                 }
             }
         }

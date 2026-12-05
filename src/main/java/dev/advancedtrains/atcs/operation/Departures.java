@@ -66,6 +66,22 @@ public final class Departures {
             TravelTimes times,
             Estimator eta,
             Instant now) {
+        return from(stationId, platformFilter, journeys, network, times, eta, now, (train, station) -> null);
+    }
+
+    /**
+     * As above, where a stop names several tracks: {@code given} answers the track a train was given
+     * at a station, or null while it has none (the departure then shows no track yet).
+     */
+    public static List<Departure> from(
+            String stationId,
+            Predicate<String> platformFilter,
+            Collection<JourneySnapshot> journeys,
+            Network network,
+            TravelTimes times,
+            Estimator eta,
+            Instant now,
+            java.util.function.BiFunction<String, String, @Nullable String> given) {
         List<Departure> result = new ArrayList<>();
         for (JourneySnapshot journey : journeys) {
             if (journey.service() == null || journey.phase() == JourneyPhase.COMPLETED) {
@@ -96,8 +112,11 @@ public final class Departures {
                     && journey.platform() != null && journey.platform().stationId().equals(stationId);
             Service finalListed = listed;
             int finalIndex = listedIndex;
+            boolean choice = service.stop(target).hasChoice() || listed.stop(listedIndex).hasChoice();
             String platformId = boarding
                     ? journey.platform().platformId()
+                    : choice
+                    ? given.apply(journey.trainId(), stationId)
                     : listed.stop(listedIndex).platformId() != null
                             ? listed.stop(listedIndex).platformId()
                             : times.usualPlatform(service, target)

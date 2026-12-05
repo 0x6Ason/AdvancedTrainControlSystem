@@ -146,6 +146,24 @@ stopping pattern in one direction (`a/north`: Main St. → Nerdy St. → New Vil
 stopping. A service can be circular, and can *continue as* another service when its trains turn
 around at the end.
 
+**Subways and trains.** A line is a subway unless `/atcs line kind <line> train` makes it a train
+line. Both share everything else: several lines on one track, locals and expresses, switches, holds.
+Train lines differ in two ways, as a mainline does from a subway:
+
+- Their trains stand longer at stations: `control.train-dwell-seconds` (20) instead of
+  `control.dwell-seconds` (10), where the station sign gives no time of its own.
+- A stop may name several tracks, `gc:11-18` or `gc:11/12/14`, and each train is given one as it
+  sets off for the station: the first that is free (no train standing there, none given it or sent
+  there), else the first no other train is coming to. The train keeps it until it has called there.
+  Its TrainCarts destination becomes that track (with `control.set-destinations`, so TrainCarts'
+  `switcher` signs find the way), switch signs can send it by track (`left gc:13`), and boards show
+  the track as soon as it is given. A subway's stop can name several tracks too (a terminus filling
+  its platforms in turn), but a subway normally keeps to its platforms.
+
+A station is called the way its platforms are named: a platform with a name of its own
+(`/atcs station platform gc 13 Track 13`) is called by it on boards and signs; one known only by
+its number, as at a subway station, is called by its lines.
+
 **Which service a train runs**, in this order:
 
 1. an explicit assignment, stored on the train as the TrainCarts tag `atcs:service=line/service` —
@@ -333,7 +351,8 @@ right 1 5
 ```
 
 Trains are named by service (`1/express`), by line (`1`), by the station they reach next on their
-service (`golden-beach`), or `*` for every train; a direction on its own means every train too.
+service (`golden-beach`), by the track they are to use there (`gc:13`: planned, or given where the
+stop names several tracks), or `*` for every train; a direction on its own means every train too.
 `free main:2` names the trains for `main` while platform 2 is free (nothing standing there and no
 train sent there in the last few minutes), so a terminus with several platforms fills them in
 turn: `left free main:1`, `right free main:2`, then `left main` for when both are taken. `depot`

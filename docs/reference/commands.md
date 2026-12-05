@@ -75,6 +75,7 @@ Lines and their colours.
 | `/atcs line mapcolor <line> <color\|auto>` | `atcs.manage` | Draw the line in another colour on the website's diagram, when its badge colour is too light there |
 | `/atcs line color <line> <color>` | `atcs.manage` | Change a line's colour (#RRGGBB or a colour name) |
 | `/atcs line badge <line> <text>` | `atcs.manage` | Set the short badge shown on boss bars and boards |
+| `/atcs line kind <line> <subway\|train>` | `atcs.manage` | Run the line as a subway (trains keep to their platforms) or as trains (given a free track where a stop names several, longer waits) |
 | `/atcs line suspend <line> [notice...]` | `atcs.manage` | Show a suspension notice to passengers and on boards |
 | `/atcs line resume <line>` | `atcs.manage` | Clear a suspension notice |
 | `/atcs line remove <line> [confirm]` | `atcs.manage` | Remove a line and all its services |

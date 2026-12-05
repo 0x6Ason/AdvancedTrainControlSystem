@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Added
+
+- Subways and trains: `/atcs line kind <line> subway|train`. Both share every other feature (shared
+  track, locals and expresses, switches, holds); a train line's trains wait
+  `control.train-dwell-seconds` (20) at a station whose sign gives no time, instead of
+  `control.dwell-seconds`.
+- A stop may name several tracks, `gc:11-18` or `gc:11/12/14`. Each train is given a free one as it
+  sets off for the station (else one no other train is coming to) and keeps it until it has called
+  there: its TrainCarts destination is set to it with `control.set-destinations`, boards show it,
+  and switch signs can send trains by it (`left gc:13`), as a terminus gives each arriving train
+  its track.
+
 ## 0.2.6 (2026-12-05)
 
 ### Changed
