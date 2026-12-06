@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.2.10 (2026-12-06)
+
+### Fixed
+
+- Signs, the lines panel, indicator lamps and recorded track used only the first track of a stop
+  naming several (`gc:14/15`): Track 15 showed no line although trains use it.
+- A sign over the stairs to several tracks names only the tracks trains use ("Track 14" under
+  "to 1st Street St."), not an empty neighbour with them ("Tracks 13 & 14").
+
+### Changed
+
+- A train whose service continues as another at its terminus (`continues-as`, as one turning back
+  at the end of the line) no longer tells riders it terminates there: they read "This train
+  continues to 1st Street St." on arrival, in the boss bar and in the next-station announcement.
+  New messages `passenger.continues-subtitle`, `continues-chat`, `next-station-continues` and
+  `boss-bar.continuing`, placeholder `<continues_to>`.
 
 ## 0.2.9 (2026-12-06)
 
