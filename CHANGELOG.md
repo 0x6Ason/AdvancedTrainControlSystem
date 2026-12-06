@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Fixed
+
+- Walking through a big station no longer floods the connection with map pictures. Culling sent a
+  display's pictures again every time it came back into view; a player is now sent each picture
+  once, and again only when it changed or after ten minutes out of view, nearest first and at most
+  48 maps every half second. Line of sight is worked out again only when the player has moved or
+  turned. On a copy of Grand Central a walk through the hall and concourse took 10 MB of map
+  pictures instead of 30 MB. `/atcs status` counts the pictures sent.
+
 ## 0.2.15 (2026-12-07)
 
 ### Added

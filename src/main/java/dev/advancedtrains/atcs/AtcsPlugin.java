@@ -614,7 +614,8 @@ public final class AtcsPlugin extends JavaPlugin implements Support.PluginContro
         if (!network.displays().isEmpty() && displays != null) {
             lines.add("Displays: " + network.displays().size() + " on " + displays.attachedMaps() + " map(s), holding "
                     + Math.max(1, displays.memoryBytes() / 1024) + " KB"
-                    + (displays.culledFrames() > 0 ? "; " + displays.culledFrames() + " frame(s) not sent to players too far away" : ""));
+                    + (displays.culledFrames() > 0 ? "; " + displays.culledFrames() + " frame(s) not sent to players too far away" : "")
+                    + "; " + displays.picturesSent() + " map picture(s) sent");
         }
         if (runtime.blocks().size() > 0 || !runtime.control().manualHolds().isEmpty()) {
             lines.add("Blocks occupied: " + runtime.blocks().size() + "; trains held by hand: " + runtime.control().manualHolds().size());

@@ -129,7 +129,7 @@ public final class DisplayService {
         this.hologramKey = new NamespacedKey(plugin, "hologram");
         this.culling = new FrameCulling(plugin, () -> currentDisplays.values(), id -> {
             TileRenderer renderer = renderers.get(id);
-            return renderer != null && renderer.pixels != null;
+            return renderer == null || renderer.pixels == null ? -1 : renderer.version;
         });
         culling.configure(settings.culling(), settings.cullDistance(), settings.cullSight());
     }
@@ -148,6 +148,11 @@ public final class DisplayService {
     /** Frames currently not sent to players because they are too far or on another level. */
     public int culledFrames() {
         return culling.hiddenCount();
+    }
+
+    /** Map pictures sent to players' clients since the displays started. */
+    public long picturesSent() {
+        return culling.picturesSent();
     }
 
     /** The network changed: static pictures are drawn again on the next tick. */

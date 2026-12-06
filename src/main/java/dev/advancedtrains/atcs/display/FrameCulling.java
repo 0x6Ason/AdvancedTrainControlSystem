@@ -24,7 +24,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 
 /**
@@ -37,22 +36,63 @@ import java.util.function.Supplier;
  * opaque blocks hide it (glass, bars, chains, lamps, slabs and stairs do not). It is hidden again only
  * after it has been out of sight for {@link #LINGER_TICKS} and a fifth beyond its reach, so turning
  * or stepping aside never makes signs blink. A display with the {@code far} option is always sent,
- * for landmarks. Only changes go to the client, but a display coming into view is sent with its
- * pictures. Whether a player is sent a frame is read from the server each time ({@code canSee}), so
- * hides left by an earlier copy of the plugin are found and undone.
+ * for landmarks. Whether a player is sent a frame is read from the server each time ({@code canSee}),
+ * so hides left by an earlier copy of the plugin are found and undone.
+ *
+ * <p>Pictures cost the network far more than frames: sixteen kilobytes a map. A client keeps every
+ * map picture it was sent until it changes world, so each player is sent a picture once, and again
+ * only when it has changed since; a display coming back into view costs nothing more than its
+ * frames. Pictures go out nearest first, at most {@link #PICTURES_PER_CHECK} maps a check, so walking
+ * into a station full of signs never floods the connection. Line of sight is worked out again only
+ * when the player has moved or turned.
  */
 public final class FrameCulling {
     /** Game ticks between checks. */
     static final long PERIOD = 10;
     /** How long a display stays after it was last seen, in game ticks. */
     static final long LINGER_TICKS = 200;
+    /** The most map pictures one player is sent in one check; the rest wait for the next. */
+    static final int PICTURES_PER_CHECK = 48;
+    /** After this many game ticks a picture sent is no longer counted on, should a client have lost it. */
+    static final long PICTURE_TRUST_TICKS = 20 * 60 * 10;
+    /** How far the eyes may move, in blocks, or turn, in degrees, before line of sight is worked out again. */
+    static final double MOVED = 0.35;
+    static final double TURNED = 8;
 
     private final Plugin plugin;
     private final Supplier<Collection<Display>> displays;
-    /** Whether a map has its picture drawn, so it is worth sending. */
-    private final IntPredicate drawn;
-    /** The displays each player has been sent the pictures of since they last came into view. */
-    private final Map<UUID, Set<String>> delivered = new HashMap<>();
+    /** The version of a map's picture, changing whenever the picture does; negative while none is drawn. */
+    private final java.util.function.IntUnaryOperator revision;
+    /** What each player's client holds and where it last looked from. */
+    private final Map<UUID, Viewer> viewers = new HashMap<>();
+    private long picturesSent;
+
+    /**
+     * One player as the culling sees them: the picture versions their client holds by map, the
+     * world and entity they were in (a new one starts empty), the eyes line of sight was last
+     * worked out from and what it found, and the displays shown at the last check.
+     */
+    private static final class Viewer {
+        final Map<Integer, Integer> pictures = new HashMap<>();
+        /** When each picture was last sent or last kept up to date in view, in ticks of this task. */
+        final Map<Integer, Long> since = new HashMap<>();
+
+        boolean holds(int map, int version, long now) {
+            Long at = since.get(map);
+            return Integer.valueOf(version).equals(pictures.get(map)) && at != null && now - at < PICTURE_TRUST_TICKS;
+        }
+
+        /** The game kept this picture up to date while the display was in view. */
+        void holding(int map, int version, long now) {
+            pictures.put(map, version);
+            since.put(map, now);
+        }
+        final Map<String, Boolean> sight = new HashMap<>();
+        Set<String> shown = new HashSet<>();
+        @Nullable UUID world;
+        int entity = -1;
+        @Nullable Location eyes;
+    }
     private double distance;
     private boolean lineOfSight;
     private boolean enabled;
@@ -65,10 +105,19 @@ public final class FrameCulling {
     private long now;
     private @Nullable BukkitTask task;
 
-    public FrameCulling(Plugin plugin, Supplier<Collection<Display>> displays, IntPredicate drawn) {
+    public FrameCulling(Plugin plugin, Supplier<Collection<Display>> displays, java.util.function.IntUnaryOperator revision) {
         this.plugin = plugin;
         this.displays = displays;
-        this.drawn = drawn;
+        this.revision = revision;
+    }
+
+    /** Whether the eyes moved or turned enough since line of sight was last worked out. */
+    static boolean moved(@Nullable Location before, Location now) {
+        if (before == null || before.getWorld() != now.getWorld()) {
+            return true;
+        }
+        double yaw = Math.abs(((now.getYaw() - before.getYaw()) % 360 + 540) % 360 - 180);
+        return before.distanceSquared(now) > MOVED * MOVED || yaw > TURNED || Math.abs(now.getPitch() - before.getPitch()) > TURNED;
     }
 
     /** Applies the settings; starts or stops the checks. */
@@ -138,7 +187,23 @@ public final class FrameCulling {
             Location eye = player.getEyeLocation();
             String world = eye.getWorld().getName();
             Map<String, Long> seenAt = lastSeen.computeIfAbsent(player.getUniqueId(), id -> new HashMap<>());
-            Set<String> sent = delivered.computeIfAbsent(player.getUniqueId(), id -> new HashSet<>());
+            Viewer viewer = viewers.computeIfAbsent(player.getUniqueId(), id -> new Viewer());
+            // A new world or a respawn: the client starts with no pictures.
+            if (!eye.getWorld().getUID().equals(viewer.world) || player.getEntityId() != viewer.entity) {
+                viewer.pictures.clear();
+                viewer.since.clear();
+                viewer.sight.clear();
+                viewer.shown = new HashSet<>();
+                viewer.world = eye.getWorld().getUID();
+                viewer.entity = player.getEntityId();
+                viewer.eyes = null;
+            }
+            boolean look = moved(viewer.eyes, eye);
+            if (look) {
+                viewer.eyes = eye.clone();
+            }
+            Set<String> shownNow = new HashSet<>();
+            List<Display> wanting = new ArrayList<>();
             for (Display display : withFrames) {
                 if (!display.frames().get(0).at().world().equals(world)) {
                     continue;
@@ -151,7 +216,7 @@ public final class FrameCulling {
                     show = true;
                 } else if (!inReach(display.frames(), eye.getX(), eye.getY(), eye.getZ(), reach)) {
                     show = false;
-                } else if (!lineOfSight || seen(eye, display)) {
+                } else if (!lineOfSight || sees(viewer, look, eye, display)) {
                     seenAt.put(display.id(), now);
                     show = true;
                 } else {
@@ -179,12 +244,24 @@ public final class FrameCulling {
                         culled++;
                     }
                 }
-                if (!show) {
-                    sent.remove(display.id());
-                } else if (!sent.contains(display.id()) && pictures(player, display, entities)) {
-                    sent.add(display.id());
+                if (show) {
+                    shownNow.add(display.id());
+                    // Shown since the last check as well: the game has kept its pictures up to date.
+                    if (viewer.shown.contains(display.id())) {
+                        for (Display.Frame frame : display.frames()) {
+                            int version = revision.applyAsInt(frame.map());
+                            if (version >= 0 && entities.containsKey(frame.at())) {
+                                viewer.holding(frame.map(), version, now);
+                            }
+                        }
+                    }
+                    if (lacks(viewer, display, entities)) {
+                        wanting.add(display);
+                    }
                 }
             }
+            viewer.shown = shownNow;
+            send(player, viewer, wanting, entities, eye);
         }
         // Still hidden after being shown: hidden by an earlier copy of the plugin, before a reload, which
         // only that copy could show again. Turning the frame's default visibility off and back on clears
@@ -195,32 +272,70 @@ public final class FrameCulling {
         }
         culledFrames = culled;
         lastSeen.keySet().retainAll(online);
-        delivered.keySet().retainAll(online);
+        viewers.keySet().retainAll(online);
         frameIds.keySet().retainAll(current);
     }
 
+    /** Whether the player's client lacks the current picture of one of the display's maps. */
+    private boolean lacks(Viewer viewer, Display display, Map<BlockPos, ItemFrame> entities) {
+        for (Display.Frame frame : display.frames()) {
+            int version = revision.applyAsInt(frame.map());
+            if (version >= 0 && entities.containsKey(frame.at()) && !viewer.holds(frame.map(), version, now)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
-     * Sends a display's pictures to a player as it comes into view. The game sends a map's picture only
-     * when it changes, and a client that lost it (or never got it, after a reload or a frame shown again)
-     * shows an empty frame until the next change. False while a picture is not drawn yet.
+     * Sends the pictures a player's client lacks, nearest display first and at most
+     * {@link #PICTURES_PER_CHECK} maps; the game sends a map's picture only when it changes, so a
+     * client that never got one (after a reload, or a frame hidden while it was drawn) would show
+     * an empty frame until the next change.
      */
-    private boolean pictures(Player player, Display display, Map<BlockPos, ItemFrame> entities) {
-        for (Display.Frame frame : display.frames()) {
-            if (!drawn.test(frame.map())) {
-                return false;
+    private void send(Player player, Viewer viewer, List<Display> wanting, Map<BlockPos, ItemFrame> entities, Location eye) {
+        wanting.sort(java.util.Comparator.comparingDouble(display -> {
+            BlockPos at = display.frames().get(0).at();
+            double dx = at.x() + 0.5 - eye.getX(), dy = at.y() + 0.5 - eye.getY(), dz = at.z() + 0.5 - eye.getZ();
+            return dx * dx + dy * dy + dz * dz;
+        }));
+        int budget = PICTURES_PER_CHECK;
+        for (Display display : wanting) {
+            for (Display.Frame frame : display.frames()) {
+                if (budget <= 0) {
+                    return;
+                }
+                int version = revision.applyAsInt(frame.map());
+                if (version < 0 || !entities.containsKey(frame.at()) || viewer.holds(frame.map(), version, now)) {
+                    continue;
+                }
+                @SuppressWarnings("deprecation")
+                MapView view = Bukkit.getMap(frame.map());
+                if (view != null) {
+                    player.sendMap(view);
+                    picturesSent++;
+                    budget--;
+                }
+                viewer.pictures.put(frame.map(), version);
+                viewer.since.put(frame.map(), now);
             }
         }
-        for (Display.Frame frame : display.frames()) {
-            if (!entities.containsKey(frame.at())) {
-                continue;
-            }
-            @SuppressWarnings("deprecation")
-            MapView view = Bukkit.getMap(frame.map());
-            if (view != null) {
-                player.sendMap(view);
-            }
+    }
+
+    /** Line of sight to the display, worked out again only when the eyes moved or turned since. */
+    private boolean sees(Viewer viewer, boolean look, Location eye, Display display) {
+        Boolean known = viewer.sight.get(display.id());
+        if (!look && known != null) {
+            return known;
         }
-        return true;
+        boolean seen = seen(eye, display);
+        viewer.sight.put(display.id(), seen);
+        return seen;
+    }
+
+    /** How many map pictures culling has sent since it started, for the status line. */
+    public long picturesSent() {
+        return picturesSent;
     }
 
     /** Whether any of a few points across the display (corners and middle) can be seen from the eyes. */
@@ -285,7 +400,7 @@ public final class FrameCulling {
             }
         }
         managed.clear();
-        delivered.clear();
+        viewers.clear();
         culledFrames = 0;
     }
 
