@@ -26,7 +26,8 @@ import java.util.UUID;
  *                   {@code rows} or {@code column} for a roadmap, {@code new-york} or
  *                   {@code hong-kong} for a station sign; for a wayfinding sign what it shows
  *                   ({@code platform}, {@code lines}, {@code exit} or {@code text}) and an
- *                   {@code arrow-...} direction
+ *                   {@code arrow-...} direction; {@code countdown} for a departure board drawn as
+ *                   a platform countdown clock
  * @param note       a smaller line a station sign shows under the name, or null; a wayfinding
  *                   sign's own words (text and exit signs)
  */
@@ -46,7 +47,7 @@ public record Display(
 
     /** The words a display's options may hold. */
     public static final java.util.Set<String> OPTIONS = java.util.Set.of("left", "right", "strip", "rows", "column",
-            "new-york", "hong-kong", "geographic", "far", "platform", "pair", "lines", "exit", "text",
+            "new-york", "hong-kong", "geographic", "far", "countdown", "platform", "pair", "lines", "exit", "text",
             "arrow-left", "arrow-right", "arrow-up", "arrow-down", "arrow-up-left", "arrow-up-right", "arrow-down-left", "arrow-down-right");
 
     public Display(String id, Kind kind, @Nullable String stationId, List<String> platforms, @Nullable ServiceKey service,

@@ -163,7 +163,7 @@ Pictures in item frames and hologram boards, placed with the wand.
 |---|---|---|
 | `/atcs display roadmap <line[/service]> <station> [platform] [left\|right] [strip\|rows\|column]` | `atcs.manage` | Fill the selected item frames with the line's diagram and 'you are here'; left or right is the way trains leave |
 | `/atcs display logo <station> [new-york\|hong-kong] [note...]` | `atcs.manage` | Fill the selected item frames with the station's name sign; text after it goes on a smaller line under the name |
-| `/atcs display board <station> [platform...]` | `atcs.manage` | Fill the selected item frames with a departure board picture that keeps updating |
+| `/atcs display board <station> [platform...] [countdown]` | `atcs.manage` | Fill the selected item frames with a departure board picture that keeps updating; countdown draws it as a platform countdown clock (the next trains, where they go, minutes to come) |
 | `/atcs display map [station]` | `atcs.manage` | Fill the selected item frames with the network map, marking the station |
 | `/atcs display status` | `atcs.manage` | Fill the selected item frames with a service status panel of every line |
 | `/atcs display sign <station> [platform...] [pair\|lines\|exit\|text] [left\|right\|up\|down\|up-left\|up-right\|down-left\|down-right] [words...]` | `atcs.manage` | Fill the selected item frames with a New York style wayfinding sign: platforms with the lines that stop and where they go, two platforms each way (pair), the station's lines and transfers, an exit, or your own words ({line} for a bullet, \| for a smaller second line) |

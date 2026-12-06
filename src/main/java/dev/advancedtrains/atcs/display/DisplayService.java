@@ -93,6 +93,8 @@ public final class DisplayService {
     private final SplitFlapRenderer.Cache flaps = new SplitFlapRenderer.Cache();
     /** Each departure board's scene and what it shows, by display id. */
     private final Map<String, BoardState> boards = new HashMap<>();
+    /** What each countdown clock last showed, so it is drawn again only when that changes. */
+    private final Map<String, List<WayfindingRenderer.Countdown>> countdowns = new HashMap<>();
     private @Nullable BukkitTask turning;
     private final NamespacedKey hologramKey;
     private AtcsSettings.Displays settings;
@@ -169,6 +171,7 @@ public final class DisplayService {
         boolean redrawStatic = staticDirty || drawnPathsVersion != paths.version();
         currentDisplays = network.displays();
         boards.keySet().retainAll(currentDisplays.keySet());
+        countdowns.keySet().retainAll(currentDisplays.keySet());
         for (Display display : network.displays().values()) {
             try {
                 if (display.kind() == Display.Kind.HOLOGRAM) {
@@ -457,6 +460,10 @@ public final class DisplayService {
         }
         int width = Math.max(1, display.columns()) * DisplayRenderer.TILE;
         int height = Math.max(1, display.rows()) * DisplayRenderer.TILE;
+        if (display.options().contains("countdown")) {
+            refreshCountdown(display, network, messages, departures, station, width, height);
+            return;
+        }
         String clock = LocalTime.now().withSecond(0).withNano(0).toString();
         String platforms = boardHeading(station, display.platforms());
         String sceneKey = width + "x" + height + "|" + station.name() + "|" + platforms + "|" + clock.length();
@@ -564,6 +571,49 @@ public final class DisplayService {
             return WayfindingSigns.platformNames(station, platforms);
         }
         return (platforms.size() == 1 ? "Platform " : "Platforms ") + String.join(", ", platforms);
+    }
+
+    /** A countdown clock: the next trains from its platforms, drawn again only when what it says changes. */
+    private void refreshCountdown(Display display, Network network, Messages messages, DepartureSource departures,
+                                  Station station, int width, int height) {
+        List<WayfindingRenderer.Countdown> rows = new ArrayList<>();
+        for (Departures.Departure departure : departures.departures(station.id(), display::includesPlatform,
+                WayfindingRenderer.countdownRows(width, height))) {
+            Line line = network.line(departure.service().key().lineId()).orElse(null);
+            if (line != null) {
+                rows.add(countdown(departure, line, network));
+            }
+        }
+        if (rows.equals(countdowns.get(display.id()))) {
+            return;
+        }
+        countdowns.put(display.id(), rows);
+        String empty = PlainTextComponentSerializer.plainText().serialize(messages.render("hologram.empty"));
+        show(display, MapPixels.of(WayfindingRenderer.countdown(rows, empty, width, height)), null, null);
+    }
+
+    /** One train on a countdown clock: "Boarding", "Arriving", "3 min" ("~3 min" for a guess), "Delayed". */
+    static WayfindingRenderer.Countdown countdown(Departures.Departure departure, Line line, Network network) {
+        String destination = departure.service().destinationFrom(departure.stopIndex())
+                .map(stop -> network.stationName(stop.stationId())).orElse(departure.service().name());
+        String due;
+        boolean alert = departure.late();
+        if (line.suspended()) {
+            due = "Suspended";
+            alert = true;
+        } else if (departure.status() == Departures.Status.BOARDING) {
+            due = "Boarding";
+        } else if (departure.etaSeconds().isEmpty()) {
+            due = departure.late() ? "Delayed" : "";
+        } else {
+            double seconds = departure.etaSeconds().getAsDouble();
+            if (seconds <= BoardRenderer.ARRIVING_SECONDS && !departure.approximate()) {
+                due = "Arriving";
+            } else {
+                due = (departure.approximate() ? "~" : "") + (int) Math.max(1, Math.ceil(seconds / 60)) + " min";
+            }
+        }
+        return new WayfindingRenderer.Countdown(new WayfindingRenderer.Mark(line.shortName(), line.color()), destination, due, alert);
     }
 
     static SplitFlapRenderer.Row row(Departures.Departure departure, Line line, Network network) {

@@ -240,6 +240,31 @@ class WayfindingSignsTest {
         assertEquals(java.util.Optional.empty(), ending.continuesTo(network), "to-first continues as nothing");
     }
 
+    /** A countdown clock says where the next trains go and when, in minutes, as New York's do. */
+    @Test
+    void aCountdownClockShowsTheNextTrainsAndTheirMinutes() {
+        Service out = Service.of(ServiceKey.parse("s/to-first"), "Local", List.of(Stop.parse("gc:14/15"), Stop.of("first")));
+        Network network = Network.builder().station(Station.of("gc", "Grand Central")).station(Station.of("first", "1st Street St."))
+                .line(new Line("s", "Line S", "S", GREEN, Map.of("to-first", out), null)).build();
+        Line s = network.line("s").orElseThrow();
+        java.util.function.Function<dev.advancedtrains.atcs.operation.Departures.Departure, String> due =
+                departure -> DisplayService.countdown(departure, s, network).due();
+        dev.advancedtrains.atcs.operation.Departures.Status enRoute = dev.advancedtrains.atcs.operation.Departures.Status.EN_ROUTE;
+        assertEquals("Boarding", due.apply(new dev.advancedtrains.atcs.operation.Departures.Departure("S-1", out, 0, "14",
+                java.util.OptionalDouble.of(0), dev.advancedtrains.atcs.operation.Departures.Status.BOARDING)));
+        assertEquals("Arriving", due.apply(new dev.advancedtrains.atcs.operation.Departures.Departure("S-2", out, 0, "14",
+                java.util.OptionalDouble.of(10), enRoute)));
+        assertEquals("3 min", due.apply(new dev.advancedtrains.atcs.operation.Departures.Departure("S-3", out, 0, "14",
+                java.util.OptionalDouble.of(130), enRoute)));
+        assertEquals("~3 min", due.apply(new dev.advancedtrains.atcs.operation.Departures.Departure("S-4", out, 0, "14",
+                java.util.OptionalDouble.of(130), enRoute, true, false)));
+        WayfindingRenderer.Countdown next = DisplayService.countdown(new dev.advancedtrains.atcs.operation.Departures.Departure("S-3", out, 0, "14",
+                java.util.OptionalDouble.of(130), enRoute), s, network);
+        assertEquals("1st Street St.", next.destination());
+        assertEquals(2, WayfindingRenderer.countdownRows(512, 128), "two trains on a clock one frame high");
+        assertTrue(hasColour(WayfindingRenderer.countdown(List.of(next), "No departures", 512, 128), GREEN), "the S's bullet");
+    }
+
     private static boolean hasColour(BufferedImage image, int rgb) {
         for (int y = 0; y < image.getHeight(); y++) {
             for (int x = 0; x < image.getWidth(); x++) {

@@ -109,8 +109,8 @@ final class DisplayCommands {
                             case 1 -> List.of("new-york", "hong-kong");
                             default -> List.of();
                         }),
-                leaf("board", MANAGE, "<station> [platform...]",
-                        "Fill the selected item frames with a departure board picture that keeps updating",
+                leaf("board", MANAGE, "<station> [platform...] [countdown]",
+                        "Fill the selected item frames with a departure board picture that keeps updating; countdown draws it as a platform countdown clock (the next trains, where they go, minutes to come)",
                         boxed(context -> board(support, context)), stationThenPlatforms),
                 leaf("map", MANAGE, "[station]", "Fill the selected item frames with the network map, marking the station",
                         boxed(context -> networkMap(support, context)), (context, index) -> index == 0 ? support.stationIds() : List.of()),
@@ -267,10 +267,23 @@ final class DisplayCommands {
 
     private static void board(Support support, CommandContext context) throws CommandError {
         Station station = support.station(context.arg(0));
-        List<String> platforms = platforms(station, context, 1);
-        fill(support, context, Display.Kind.BOARD, station.id(), platforms, null, station.name() + " departures",
-                "Departure board of " + station.name() + (platforms.isEmpty() ? "" : " platform " + String.join(", ", platforms)),
-                List.of(), null);
+        boolean countdown = false;
+        List<String> platforms = new ArrayList<>();
+        for (int index = 1; index < context.size(); index++) {
+            if (context.arg(index).equalsIgnoreCase("countdown")) {
+                countdown = true;
+                continue;
+            }
+            String platform = Support.id("platform", context.arg(index));
+            if (!station.platforms().containsKey(platform)) {
+                throw new CommandError("Unknown platform '" + platform + "' at " + station.name());
+            }
+            platforms.add(platform);
+        }
+        fill(support, context, Display.Kind.BOARD, station.id(), platforms, null, station.name() + (countdown ? " countdown" : " departures"),
+                (countdown ? "Countdown clock of " : "Departure board of ") + station.name()
+                        + (platforms.isEmpty() ? "" : " platform " + String.join(", ", platforms)),
+                countdown ? List.of("countdown") : List.of(), null);
     }
 
     private static void networkMap(Support support, CommandContext context) throws CommandError {

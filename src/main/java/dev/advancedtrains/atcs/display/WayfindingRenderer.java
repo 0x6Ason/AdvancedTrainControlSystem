@@ -487,6 +487,63 @@ public final class WayfindingRenderer {
         }
     }
 
+    // ---------------------------------------------------------------- countdown clock
+
+    /** One coming train on a countdown clock: its line's bullet, where it goes, and when ("3 min"). */
+    public record Countdown(Mark mark, String destination, String due, boolean alert) {
+    }
+
+    private static final Color ALERT = new Color(0xF5A623);
+    private static final double COUNTDOWN_ROW = 52;
+
+    /** How many trains a countdown clock of this size lists: two on a clock one frame high. */
+    public static int countdownRows(int width, int height) {
+        return Math.max(1, Math.min(4, (int) Math.floor((height - 18) / COUNTDOWN_ROW)));
+    }
+
+    /**
+     * A platform countdown clock in the manner of New York's: the next trains one under the other,
+     * each with its line's bullet, its destination and the minutes until it comes on the right.
+     */
+    public static BufferedImage countdown(List<Countdown> trains, String empty, int width, int height) {
+        BufferedImage image = Draw.canvas(width, height, BLACK);
+        Graphics2D g = Draw.graphics(image);
+        try {
+            double u = Math.min(Math.min(height, width * 0.9), 128);
+            double top = stripe(g, u, width);
+            double bottom = height - u * 0.06;
+            double pad = Draw.clamp(u * 0.13, 6, 40);
+            int rows = countdownRows(width, height);
+            double rowHeight = (bottom - top) / rows;
+            if (trains.isEmpty()) {
+                Font font = Draw.of(Fonts.SEMIBOLD, Draw.fit(g, Fonts.SEMIBOLD, empty, width - 2 * pad,
+                        sizeForCap(g, Fonts.SEMIBOLD, rowHeight * 0.34)));
+                Draw.textMiddle(g, empty, pad, (top + bottom) / 2, font, SOFT);
+                return image;
+            }
+            for (int index = 0; index < Math.min(rows, trains.size()); index++) {
+                Countdown train = trains.get(index);
+                double rowTop = top + index * rowHeight;
+                double middle = rowTop + rowHeight / 2;
+                if (index > 0) {
+                    g.setColor(new Color(0x3A3A3A));
+                    g.fill(new Rectangle2D.Double(pad, rowTop - 1, width - 2 * pad, 2));
+                }
+                double x = pad + Draw.bullet(g, train.mark().badge(), train.mark().color(), pad, middle, rowHeight * 0.68) + pad * 0.7;
+                Font dueFont = Draw.of(Fonts.DISPLAY, sizeForCap(g, Fonts.DISPLAY, rowHeight * 0.34));
+                double dueWidth = Draw.width(g, dueFont, train.due());
+                Draw.textMiddle(g, train.due(), width - pad - dueWidth, middle, dueFont, train.alert() ? ALERT : Color.WHITE);
+                double room = Math.max(10, width - pad - dueWidth - pad * 0.8 - x);
+                Font font = Draw.of(Fonts.DISPLAY, Draw.fit(g, Fonts.DISPLAY, train.destination(), room,
+                        sizeForCap(g, Fonts.DISPLAY, rowHeight * 0.34)));
+                Draw.textMiddle(g, train.destination(), x, middle, font, Color.WHITE);
+            }
+            return image;
+        } finally {
+            g.dispose();
+        }
+    }
+
     // ---------------------------------------------------------------- parts
 
     /** The white pinstripe near the top that every New York sign carries; answers where content starts. */
