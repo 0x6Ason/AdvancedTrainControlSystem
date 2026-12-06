@@ -76,24 +76,34 @@ public final class WayfindingSigns {
 
     static BufferedImage platform(Network network, Station station, List<String> platforms, WayfindingRenderer.Arrow arrow,
                                   int width, int height) {
+        WayfindingRenderer.Side content = platformContent(network, station, platforms);
+        return WayfindingRenderer.direction(arrow, content.marks(), content.text(), content.note(), width, height);
+    }
+
+    /** What a platform sign shows: the bullets, "to" its destinations (or its name) and the track names under it. */
+    static WayfindingRenderer.Side platformContent(Network network, Station station, List<String> platforms) {
         Set<String> lineIds = new LinkedHashSet<>();
         Set<String> destinations = new LinkedHashSet<>();
+        Set<String> used = new LinkedHashSet<>();
         for (Service service : network.services()) {
             int index = callingIndex(service, station.id(), platforms);
             if (index < 0) {
                 continue;
             }
             lineIds.add(service.key().lineId());
+            service.stop(index).platforms().stream().filter(platforms::contains).forEach(used::add);
             service.destinationFrom(index).filter(stop -> !stop.stationId().equals(station.id()))
                     .ifPresent(stop -> destinations.add(network.stationName(stop.stationId())));
         }
         List<WayfindingRenderer.Mark> marks = marks(network, lineIds);
-        String label = label(network, station, platforms, lineIds);
+        // A sign over the stairs to two tracks, only one of them in use, names that one: "Tracks 13
+        // & 14" under "to 1st Street St." would send riders for an empty track.
+        List<String> named = used.isEmpty() ? platforms : platforms.stream().filter(used::contains).toList();
+        String label = label(network, station, named, lineIds);
         if (marks.isEmpty() || destinations.isEmpty()) {
-            return WayfindingRenderer.direction(arrow, marks, label.isEmpty() ? station.name() : label, null, width, height);
+            return new WayfindingRenderer.Side(marks, label.isEmpty() ? station.name() : label, null);
         }
-        String text = "to " + joinAnd(new ArrayList<>(destinations));
-        return WayfindingRenderer.direction(arrow, marks, text, label.isEmpty() ? null : label, width, height);
+        return new WayfindingRenderer.Side(marks, "to " + joinAnd(new ArrayList<>(destinations)), label.isEmpty() ? null : label);
     }
 
     /** Whether a platform has a name of its own ("Track 13") rather than only its number. */
@@ -138,7 +148,8 @@ public final class WayfindingSigns {
             if (!stop.stops() || !stop.stationId().equals(stationId)) {
                 continue;
             }
-            if (platforms.isEmpty() || (stop.platformId() != null && platforms.contains(stop.platformId()))) {
+            // A stop naming several tracks (gc:14/15) calls at each of them, not only the first.
+            if (platforms.isEmpty() || stop.platforms().stream().anyMatch(platforms::contains)) {
                 return index;
             }
         }
@@ -241,9 +252,10 @@ public final class WayfindingSigns {
                 if (index < 0) {
                     continue;
                 }
-                Stop stop = service.stop(index);
-                if (stop.platformId() != null && named(station, stop.platformId())) {
-                    platformIds.add(stop.platformId());
+                for (String platform : service.stop(index).platforms()) {
+                    if (named(station, platform)) {
+                        platformIds.add(platform);
+                    }
                 }
                 service.destinationFrom(index).filter(next -> !next.stationId().equals(station.id()))
                         .ifPresent(next -> destinations.add("to " + network.stationName(next.stationId())));

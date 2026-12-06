@@ -162,7 +162,7 @@ public record Indicator(Mode mode, String stationId, @Nullable String platformId
                 }
                 Stop stop = running.stop(journey.approachingIndex());
                 yield stop.stationId().equals(stationId)
-                        && (platformId == null || stop.platformId() == null || platformId.equals(stop.platformId()));
+                        && (platformId == null || stop.platformId() == null || stop.platforms().contains(platformId));
             }
         };
     }

@@ -190,6 +190,48 @@ class WayfindingSignsTest {
         assertEquals("Tracks 31 & 32", WayfindingSigns.lines(network(), network().station("gc").orElseThrow()).get(0).note());
     }
 
+    /**
+     * A terminus giving each train one of two tracks on two islands (Grand Central's S on Tracks
+     * 14 and 15): both tracks show the line, and the signs at the stairs to each island name the
+     * track in use, not its empty neighbour.
+     */
+    @Test
+    void aStopWithSeveralTracksShowsOnEachAndStairSignsNameTheTracksInUse() {
+        Service in = Service.of(ServiceKey.parse("s/to-gc"), "Local", List.of(Stop.of("first"), Stop.parse("gc:14/15")))
+                .withContinuesAs(ServiceKey.parse("s/to-first"));
+        Service out = Service.of(ServiceKey.parse("s/to-first"), "Local", List.of(Stop.parse("gc:14/15"), Stop.of("first")));
+        Map<String, Platform> tracks = new java.util.LinkedHashMap<>();
+        for (String id : List.of("13", "14", "15", "16")) {
+            tracks.put(id, Platform.of(id).withName("Track " + id));
+        }
+        Station gc = new Station("gc", "Grand Central", tracks, null);
+        Network network = Network.builder().station(gc).station(Station.of("first", "1st Street St."))
+                .line(new Line("s", "Line S", "S", GREEN, ordered("to-gc", in, "to-first", out), null)).build();
+        WayfindingRenderer.Side stairs1314 = WayfindingSigns.platformContent(network, gc, List.of("13", "14"));
+        assertEquals("to 1st Street St.", stairs1314.text());
+        assertEquals("Track 14", stairs1314.note(), "Track 13 has no trains");
+        WayfindingRenderer.Side stairs1516 = WayfindingSigns.platformContent(network, gc, List.of("15", "16"));
+        assertEquals("to 1st Street St.", stairs1516.text(), "the second track of gc:14/15 is served too");
+        assertEquals("Track 15", stairs1516.note());
+        assertEquals("to 1st Street St.", WayfindingSigns.side(network, gc, "15", 640, 128).text());
+        assertEquals("Track 13", WayfindingSigns.side(network, gc, "13", 640, 128).text(), "an empty track shows only its name");
+        assertEquals("Tracks 14 & 15", WayfindingSigns.lines(network, gc).get(0).note());
+
+        // Riders reaching Grand Central are told where the train goes on to, not that it terminates.
+        Line s = network.line("s").orElseThrow();
+        java.time.Instant now = java.time.Instant.parse("2026-12-06T03:00:00Z");
+        dev.advancedtrains.atcs.operation.JourneySnapshot atGc = new dev.advancedtrains.atcs.operation.JourneySnapshot("S-1",
+                in.key(), dev.advancedtrains.atcs.operation.JourneyPhase.AT_STOP, 1, new dev.advancedtrains.atcs.network.PlatformRef("gc", "15"),
+                now, null, null, now);
+        dev.advancedtrains.atcs.operation.TrainView turning = new dev.advancedtrains.atcs.operation.TrainView(s, in, atGc, -1,
+                java.util.OptionalDouble.empty(), 1f, false, null, false, false);
+        assertTrue(turning.atTerminus());
+        assertEquals(java.util.Optional.of("1st Street St."), turning.continuesTo(network));
+        dev.advancedtrains.atcs.operation.TrainView ending = new dev.advancedtrains.atcs.operation.TrainView(s, out,
+                atGc, -1, java.util.OptionalDouble.empty(), 1f, false, null, false, false);
+        assertEquals(java.util.Optional.empty(), ending.continuesTo(network), "to-first continues as nothing");
+    }
+
     private static boolean hasColour(BufferedImage image, int rgb) {
         for (int y = 0; y < image.getHeight(); y++) {
             for (int x = 0; x < image.getWidth(); x++) {

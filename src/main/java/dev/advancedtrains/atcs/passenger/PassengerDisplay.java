@@ -67,15 +67,17 @@ public final class PassengerDisplay {
         switch (event) {
             case JourneyEvent.Arrived arrived when view != null -> {
                 TagResolver placeholders = Placeholders.train(view, network, messages);
+                // A train that turns back here as another service does not end its run: riders may stay on.
+                boolean continues = arrived.terminus() && view.continuesTo(network).isPresent();
                 if (settings.arrivalTitle()) {
-                    Component subtitle = messages.render(arrived.terminus()
-                            ? "passenger.terminus-subtitle" : "passenger.arrival-subtitle", placeholders);
+                    Component subtitle = messages.render(continues ? "passenger.continues-subtitle"
+                            : arrived.terminus() ? "passenger.terminus-subtitle" : "passenger.arrival-subtitle", placeholders);
                     showTitle(audience, messages.render("passenger.arrival-title", placeholders), subtitle);
                 }
                 play(audience, settings.arrivalSound());
                 if (settings.chatAnnouncements()) {
                     if (arrived.terminus()) {
-                        send(audience, messages.render("passenger.terminus-chat", placeholders));
+                        send(audience, messages.render(continues ? "passenger.continues-chat" : "passenger.terminus-chat", placeholders));
                     }
                     Placeholders.interchanges(network, arrived.platform().stationId(), view.line(), messages)
                             .ifPresent(lines -> send(audience, messages.render("passenger.interchange-here",
@@ -86,8 +88,9 @@ public final class PassengerDisplay {
                 play(audience, settings.departureSound());
                 if (settings.chatAnnouncements()) {
                     TagResolver placeholders = Placeholders.train(view, network, messages);
-                    send(audience, messages.render(view.nextIsTerminus()
-                            ? "passenger.next-station-terminus" : "passenger.next-station", placeholders));
+                    send(audience, messages.render(!view.nextIsTerminus() ? "passenger.next-station"
+                            : view.continuesTo(network).isPresent() ? "passenger.next-station-continues"
+                            : "passenger.next-station-terminus", placeholders));
                     view.nextStationId()
                             .flatMap(next -> Placeholders.interchanges(network, next, view.line(), messages))
                             .ifPresent(lines -> send(audience, messages.render("passenger.interchange-next",
@@ -162,7 +165,7 @@ public final class PassengerDisplay {
         } else if (view.completed() || (view.nextIndex() < 0 && !view.atStop())) {
             key = "passenger.boss-bar.not-in-service";
         } else if (view.atTerminus()) {
-            key = "passenger.boss-bar.terminating";
+            key = view.continuesTo(network).isPresent() ? "passenger.boss-bar.continuing" : "passenger.boss-bar.terminating";
         } else if (view.atStop()) {
             key = view.holdReason() != null && messages.has("passenger.boss-bar.waiting")
                     ? "passenger.boss-bar.waiting" : "passenger.boss-bar.at-station";

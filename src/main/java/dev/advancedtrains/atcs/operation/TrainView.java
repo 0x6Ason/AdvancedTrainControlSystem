@@ -120,4 +120,18 @@ public record TrainView(
     public boolean nextIsTerminus() {
         return nextIndex >= 0 && service.isTerminus(nextIndex);
     }
+
+    /**
+     * Where the train goes on to after its terminus, when its service continues as another one
+     * (as a train turning back at the end of the line forms the return service): that service's
+     * destination. Empty for a service that really ends there.
+     */
+    public Optional<String> continuesTo(Network network) {
+        if (service.circular() || service.continuesAs() == null) {
+            return Optional.empty();
+        }
+        return network.service(service.continuesAs())
+                .flatMap(Service::destination)
+                .map(stop -> network.stationName(stop.stationId()));
+    }
 }

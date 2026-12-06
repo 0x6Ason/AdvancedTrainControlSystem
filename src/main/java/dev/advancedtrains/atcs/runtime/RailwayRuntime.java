@@ -2444,7 +2444,7 @@ public final class RailwayRuntime {
             }
             List<BlockPos> result = new ArrayList<>();
             for (Platform platform : station.platforms().values()) {
-                if (stop.platformId() == null || stop.platformId().equals(platform.id())) {
+                if (stop.platformId() == null || stop.platforms().contains(platform.id())) {
                     result.addAll(platform.triggers());
                 }
             }

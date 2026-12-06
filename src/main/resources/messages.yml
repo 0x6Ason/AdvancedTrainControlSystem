@@ -8,6 +8,8 @@
 #   <destination>           final destination, or the service name on circular services
 #   <station> <platform>    the station (and platform) the train is at or arriving at
 #   <next>                  the next calling station
+#   <continues_to>          where a train goes on to after its terminus, when it turns back there as
+#                           another service (continues-as); empty otherwise
 #   <eta>                   estimated time to the next station (boss bar) or to arrival (boards)
 #   <interchanges>          other lines calling at the station, and lines a walking transfer away
 #   <suspension>            the notice set with /atcs line suspend
@@ -22,6 +24,8 @@ passenger:
     delayed-suffix: " <red>(delayed)</red>"
     at-station: "<line_color><b><line_short></b></line_color> <white><station></white> <dark_gray>|</dark_gray> <gray><service> to <destination></gray>"
     terminating: "<line_color><b><line_short></b></line_color> <white><station></white> <dark_gray>|</dark_gray> <gray>This train terminates here</gray>"
+    # At the end of its trip a train that goes on as another service, as one turning back does.
+    continuing: "<line_color><b><line_short></b></line_color> <white><station></white> <dark_gray>|</dark_gray> <gray>This train continues to</gray> <white><continues_to></white>"
     not-in-service: "<line_color><b><line_short></b></line_color> <gray>Not in service</gray>"
     # While ATCS keeps the train at the platform for a headway or the train in front; <reason> says why.
     waiting: "<line_color><b><line_short></b></line_color> <white><station></white> <dark_gray>|</dark_gray> <gray>Waiting: <reason></gray>"
@@ -35,9 +39,13 @@ passenger:
   arrival-subtitle: "<gray><line> <dark_gray>·</dark_gray> <service> to <destination></gray>"
   terminus-subtitle: "<gray>This train terminates here</gray>"
   terminus-chat: "<gray>This train terminates here. Please take all your belongings with you.</gray>"
+  # Instead of the two above, at the end of a trip the train goes on from as another service.
+  continues-subtitle: "<gray>This train continues to</gray> <white><continues_to></white>"
+  continues-chat: "<gray>This train continues to</gray> <white><continues_to></white><gray>.</gray>"
   interchange-here: "<gray>Change here for</gray> <interchanges><gray>.</gray>"
   next-station: "<line_color>»</line_color> <gray>Next station:</gray> <white><next></white>"
   next-station-terminus: "<line_color>»</line_color> <gray>Next station:</gray> <white><next></white><gray>, where this train terminates.</gray>"
+  next-station-continues: "<line_color>»</line_color> <gray>Next station:</gray> <white><next></white><gray>. This train then continues to</gray> <white><continues_to></white><gray>.</gray>"
   interchange-next: "<gray>Change at <next> for</gray> <interchanges><gray>.</gray>"
   approaching: "<gray>Now approaching</gray> <white><next></white>"
   passing: "<gray>Passing</gray> <white><station></white>"

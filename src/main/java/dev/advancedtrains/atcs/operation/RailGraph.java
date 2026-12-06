@@ -396,7 +396,7 @@ public final class RailGraph {
                 continue;
             }
             double distance = at.distanceSquared(cell.x() + 0.5, cell.y(), cell.z() + 0.5);
-            if (stop.platformId() != null && !stop.platformId().equals(platform.platformId())) {
+            if (stop.platformId() != null && !stop.platforms().contains(platform.platformId())) {
                 distance *= 4;
             }
             if (distance < best) {

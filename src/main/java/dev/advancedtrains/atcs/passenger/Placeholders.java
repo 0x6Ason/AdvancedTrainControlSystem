@@ -55,6 +55,7 @@ public final class Placeholders {
                 view.journey().platform() == null ? null : view.journey().platform().platformId())));
         String next = view.nextStationId().map(network::stationName).orElse("");
         builder.resolver(Placeholder.unparsed("next", next));
+        builder.resolver(Placeholder.unparsed("continues_to", view.continuesTo(network).orElse("")));
         OptionalDouble eta = view.etaNext();
         Component etaText = eta.isEmpty() ? Component.empty()
                 : view.approximate() ? messages.render("passenger.eta-approximate", Placeholder.component("eta", messages.duration(eta.getAsDouble())))
