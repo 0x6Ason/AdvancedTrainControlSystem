@@ -9,7 +9,7 @@ Every ATCS sign is a TrainCarts sign. Line 1 is `[+train]` (always on) or `[trai
 | `atcs stop` (`platform`) | `station` or `station:platform` | platform (default `1`) | marks a platform without binding a sign in network.yml; only watches |
 | `atcs station` (`halt`) | `station` or `station:platform` | options, see below | a platform that stops the trains whose service calls there and lets the others run through |
 | `atcs switch` (`switcher`, `junction`) | a rule | a rule (more on signs below) | sets the junction it sits on per train, by service, line or next station |
-| `atcs service` (`assign`) | `line/service` | another `line/service`, or nothing | assigns passing trains to the service; with two, the trains take them in turn (every other train an express) |
+| `atcs service` (`assign`) | `line/service` (or several) | more `line/service`, or nothing | assigns passing trains to the service; with more (spaces between, on lines 3 and 4), the trains take them in turn: `s/local s/local` and `s/express` makes every third train an express |
 | `atcs clear` (`unassign`) |  |  | removes the assignment of passing trains |
 | `atcs indicator` (`lamp`) | `station` or `station:platform`, or `block <id>` | mode and filter, see below | drives the levers on its block while trains are at, approaching or past the station, or inside a block |
 | `atcs block` (`signal`) | the block's id | `enter` or `exit` | one train at a time between the entry and exit signs; a train reaching the entry while another is inside waits there |

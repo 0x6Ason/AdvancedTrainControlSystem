@@ -24,9 +24,9 @@ import java.util.Locale;
  *
  * A stop sign marks a platform without binding it in network.yml (line 3 {@code station} or
  * {@code station:platform}, line 4 an optional platform, default {@code 1}). A service sign assigns
- * passing trains to a service; with a service on line 3 and another on line 4 (each as
- * {@code line/service}), the trains take them in turn, so every other train runs the second, an
- * express for example. A clear sign removes the assignment. An indicator sign drives the
+ * passing trains to a service; with more than one (each as {@code line/service}, on lines 3 and 4,
+ * spaces between), the trains take them in turn: {@code s/local s/local} and {@code s/express}
+ * makes every third train an express. A clear sign removes the assignment. An indicator sign drives the
  * levers on its block while a train is at, approaching or just past a station ({@link Indicator}).
  * A station sign is a platform that also stops the trains whose service calls there and lets the
  * others run through ({@link StopOptions}); a switch sign sets the junction by service
@@ -151,8 +151,14 @@ public sealed interface AtcsSign {
                 if (argument.isEmpty()) {
                     throw new IllegalArgumentException("Line 3 must name the service as line/service, for example 'a/local'");
                 }
-                if (argument.contains("/") && extra.contains("/")) {
-                    yield new ServiceSign(List.of(ServiceKey.parse(argument), ServiceKey.parse(extra)));
+                List<ServiceKey> turns = new ArrayList<>();
+                for (String word : (argument + " " + extra).split("[\s,]+")) {
+                    if (word.contains("/")) {
+                        turns.add(ServiceKey.parse(word));
+                    }
+                }
+                if (turns.size() > 1) {
+                    yield new ServiceSign(turns);
                 }
                 ServiceKey key = argument.contains("/") || extra.isEmpty()
                         ? ServiceKey.parse(argument)

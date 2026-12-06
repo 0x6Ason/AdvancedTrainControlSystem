@@ -46,6 +46,10 @@ class AtcsSignTest {
         assertEquals(ServiceKey.parse("s/local"), turns.take(0));
         assertEquals(ServiceKey.parse("s/express"), turns.take(1));
         assertEquals(ServiceKey.parse("s/local"), turns.take(2));
+        AtcsSign.ServiceSign third = (AtcsSign.ServiceSign) AtcsSign.parse("atcs service", "s/local s/local", "s/express");
+        assertEquals(List.of(ServiceKey.parse("s/local"), ServiceKey.parse("s/local"), ServiceKey.parse("s/express")), third.services(),
+                "every third train an express");
+        assertEquals(ServiceKey.parse("s/express"), third.take(5));
         assertInstanceOf(AtcsSign.ClearSign.class, AtcsSign.parse("atcs clear", "", ""));
     }
 

@@ -4,6 +4,8 @@
 
 ### Added
 
+- A turn-taking `atcs service` sign takes any number of services, spaces between, on lines 3
+  and 4: `s/local s/local` above `s/express` makes every third train an express.
 - Locals and expresses are told apart on every display, as in New York: an express (a service
   that runs through a station another service of its line calls at between two of its stops)
   gets a diamond bullet, a local a disc. Departure boards draw the express's line flap as a
