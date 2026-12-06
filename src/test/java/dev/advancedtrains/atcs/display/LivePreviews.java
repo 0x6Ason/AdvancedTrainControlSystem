@@ -51,6 +51,31 @@ public final class LivePreviews {
                 new WayfindingRenderer.Side(List.of(), "22", null), 128, 256));
         write(out, "up-5x1", WayfindingRenderer.direction(WayfindingRenderer.Arrow.UP, List.of(m), "Tracks 13 & 14", null, 640, 128));
         write(out, "exit-5x1", WayfindingRenderer.direction(WayfindingRenderer.Arrow.DOWN, List.of(), "Exit", "Concourse and Main Hall", 640, 128));
+        // The great departure board of the station with the most platforms, with made-up trains every 35 s.
+        Station hub = network.stations().values().stream().max(java.util.Comparator.comparingInt(st -> st.platforms().size())).orElseThrow();
+        List<SplitFlapRenderer.Row> board = new ArrayList<>();
+        String[] tracks = {"14", "15", null};
+        int train = 0;
+        for (int round = 0; round < 7 && board.size() < 7; round++) {
+            for (Service service : network.services()) {
+                for (int index = 0; index < service.size() - 1 && board.size() < 7; index++) {
+                    if (!service.stop(index).stationId().equals(hub.id()) || !service.stop(index).stops()) continue;
+                    Line line = network.line(service.key().lineId()).orElseThrow();
+                    double eta = train * 35.0;
+                    board.add(DisplayService.row(new dev.advancedtrains.atcs.operation.Departures.Departure("t" + train, service, index,
+                            tracks[train % 3], java.util.OptionalDouble.of(eta), train == 0
+                            ? dev.advancedtrains.atcs.operation.Departures.Status.BOARDING
+                            : dev.advancedtrains.atcs.operation.Departures.Status.EN_ROUTE), line, network));
+                    train++;
+                }
+            }
+        }
+        String title = DisplayService.platformTitle(hub, List.of());
+        for (int[] size : new int[][] {{17, 5}, {17, 6}, {15, 6}, {15, 5}, {13, 5}, {7, 3}}) {
+            int w = size[0] * 128, h = size[1] * 128;
+            write(out, "board-" + size[0] + "x" + size[1], SplitFlapRenderer.board(new SplitFlapRenderer.Cache(),
+                    SplitFlapRenderer.scene(hub.name(), null, title, 5, w, h), "14:05", board, "No departures").toImage());
+        }
         // Signs as the network makes them at a subway station (platforms known only by their numbers).
         if (here != null) {
             Station station = network.station(here).orElseThrow();

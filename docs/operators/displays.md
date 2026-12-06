@@ -34,6 +34,11 @@ for about a second; `displays.board-animation: false` changes them at once. A bo
 minutes, so it changes about once a minute per departure, and only while a player is within 96
 blocks.
 
+A board five frames wide and five frames high or more is a station's great board, the kind that
+hangs in the hall of a terminal: under each destination a line of smaller flaps lists the stations
+the train calls at on the way, as many whole names as fit. Where every platform the board covers
+is named "Track N", the platform column is headed TRACK.
+
 **Roadmap** - the diagram of one service: a black heading with the route bullet, where the train
 goes and the line and service, then the line in its colour with every stop. The stations the train
 has already passed are grey, the station the display hangs at has a red ring and "You are here",

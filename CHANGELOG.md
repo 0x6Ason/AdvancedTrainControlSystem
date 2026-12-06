@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- A station's great board: a departure board five frames wide and five high or more shows under
+  each destination the stations the train calls at on the way, on a line of smaller flaps, as the
+  big boards in the halls of real stations do. Smaller boards are unchanged.
+
+### Changed
+
+- A departure board whose platforms are all named "Track N" heads its platform column TRACK.
+
 ## 0.2.12 (2026-12-06)
 
 ### Added

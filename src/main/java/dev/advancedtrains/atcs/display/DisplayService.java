@@ -466,10 +466,12 @@ public final class DisplayService {
         }
         String clock = LocalTime.now().withSecond(0).withNano(0).toString();
         String platforms = boardHeading(station, display.platforms());
-        String sceneKey = width + "x" + height + "|" + station.name() + "|" + platforms + "|" + clock.length();
+        String platformTitle = platformTitle(station, display.platforms());
+        String sceneKey = width + "x" + height + "|" + station.name() + "|" + platforms + "|" + platformTitle + "|" + clock.length();
         BoardState state = boards.get(display.id());
         if (state == null || !state.sceneKey.equals(sceneKey)) {
-            state = new BoardState(sceneKey, SplitFlapRenderer.scene(station.name(), platforms, clock.length(), width, height));
+            state = new BoardState(sceneKey, SplitFlapRenderer.scene(station.name(), platforms, platformTitle, clock.length(),
+                    width, height));
             boards.put(display.id(), state);
         }
         List<SplitFlapRenderer.Row> rows = new ArrayList<>();
@@ -573,6 +575,53 @@ public final class DisplayService {
         return (platforms.size() == 1 ? "Platform " : "Platforms ") + String.join(", ", platforms);
     }
 
+    /**
+     * The board's title over the platform column: {@code TRACK} where every named platform it lists
+     * (or the station has, for a board of the whole station) is a "Track N", as at a terminal;
+     * otherwise {@code PLAT}.
+     */
+    static String platformTitle(Station station, List<String> platforms) {
+        List<String> names = new ArrayList<>();
+        for (String id : platforms.isEmpty() ? station.platforms().keySet() : platforms) {
+            station.platform(id).map(dev.advancedtrains.atcs.network.Platform::name).filter(name -> !name.isBlank()).ifPresent(names::add);
+        }
+        boolean tracks = !names.isEmpty() && names.stream().allMatch(name -> name.regionMatches(true, 0, "Track ", 0, 6));
+        return tracks ? "TRACK" : SplitFlapRenderer.PLATFORM_TITLE;
+    }
+
+    /**
+     * The stations a departure calls at before its destination, in order. A circular service, whose
+     * destination is its next stop, lists the stops after that one, as far as four.
+     */
+    static List<String> callingPoints(Departures.Departure departure, Network network) {
+        Service service = departure.service();
+        List<String> names = new ArrayList<>();
+        Optional<dev.advancedtrains.atcs.network.Stop> destination = service.destinationFrom(departure.stopIndex());
+        int index = departure.stopIndex();
+        boolean passedDestination = !service.circular();
+        for (int step = 0; step < service.size(); step++) {
+            index = service.nextCallingIndex(index);
+            if (index < 0 || index == departure.stopIndex()) {
+                break;
+            }
+            dev.advancedtrains.atcs.network.Stop stop = service.stop(index);
+            if (destination.isPresent() && stop == destination.get()) {
+                if (!service.circular()) {
+                    break;
+                }
+                passedDestination = true;
+                continue;
+            }
+            if (passedDestination) {
+                names.add(network.stationName(stop.stationId()));
+                if (service.circular() && names.size() >= 4) {
+                    break;
+                }
+            }
+        }
+        return names;
+    }
+
     /** A countdown clock: the next trains from its platforms, drawn again only when what it says changes. */
     private void refreshCountdown(Display display, Network network, Messages messages, DepartureSource departures,
                                   Station station, int width, int height) {
@@ -641,7 +690,8 @@ public final class DisplayService {
                     : seconds <= BoardRenderer.ARRIVING_SECONDS && !departure.approximate() ? SplitFlapRenderer.Remark.ARRIVING
                     : SplitFlapRenderer.Remark.NONE;
         }
-        return new SplitFlapRenderer.Row(due, line.shortName(), line.color(), destination, departure.platformId(), remark);
+        return new SplitFlapRenderer.Row(due, line.shortName(), line.color(), destination, departure.platformId(), remark, null,
+                SplitFlapRenderer.via(callingPoints(departure, network)));
     }
 
     private void refreshHologram(Display display, Network network, Messages messages, DepartureSource departures) {

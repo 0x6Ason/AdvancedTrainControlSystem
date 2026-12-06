@@ -102,6 +102,57 @@ class RedesignedDisplaysTest {
     }
 
     @Test
+    void aStationsGreatBoardShowsWhereEachTrainCallsOnTheWay() {
+        Network network = network();
+        Line a = network.line("a").orElseThrow();
+        Service north = network.service(ServiceKey.parse("a/north")).orElseThrow();
+        Departures.Departure fromMain = new Departures.Departure("t", north, 0, "1", OptionalDouble.of(90), Departures.Status.EN_ROUTE);
+        assertEquals(List.of("Nerdy St.", "Golden Beach"), DisplayService.callingPoints(fromMain, network),
+                "the stops on the way, not the ones it runs through, not the destination");
+        SplitFlapRenderer.Row row = DisplayService.row(fromMain, a, network);
+        assertEquals("NERDY ST  GOLDEN BEACH", row.via());
+        assertEquals("NERDY ST", SplitFlapRenderer.fitVia(row.via(), 15), "only whole names, from the first");
+        assertEquals("NERDY ST  GOLDEN BEACH", SplitFlapRenderer.fitVia(row.via(), 40));
+        Service loop = network.service(ServiceKey.parse("b/cw")).orElseThrow();
+        assertEquals(List.of("New Village"), DisplayService.callingPoints(
+                        new Departures.Departure("t", loop, 0, null, OptionalDouble.of(30), Departures.Status.EN_ROUTE), network),
+                "a loop shows its next stop as the destination, then the stops after it, until it is back");
+
+        assertTrue(SplitFlapRenderer.layout(1920, 768).calling(), "five frames high and wide: a great board");
+        assertFalse(SplitFlapRenderer.layout(896, 384).calling(), "the usual boards stay as they were");
+        assertFalse(SplitFlapRenderer.layout(1024, 512).calling());
+        assertEquals(SplitFlapRenderer.MAX_ROWS, SplitFlapRenderer.rows(1920, 768));
+        List<SplitFlapRenderer.Row> rows = List.of(row);
+        int via = shown(SplitFlapRenderer.VIA.getRGB() & 0xFFFFFF);
+        BufferedImage great = SplitFlapRenderer.image("Grand Central", null, "14:05", rows, "No departures", 1920, 768);
+        BufferedImage bare = SplitFlapRenderer.image("Grand Central", null, "14:05",
+                List.of(new SplitFlapRenderer.Row(row.due(), row.line(), row.lineColor(), row.destination(), row.platform(), row.remark())),
+                "No departures", 1920, 768);
+        assertTrue(count(great, via, 0, 0, 1920, 768) > count(bare, via, 0, 0, 1920, 768) + 150,
+                "the calling points are on the great board, in their own white");
+        BufferedImage usual = SplitFlapRenderer.image("Grand Central", null, "14:05", rows, "No departures", 896, 384);
+        BufferedImage usualBare = SplitFlapRenderer.image("Grand Central", null, "14:05",
+                List.of(new SplitFlapRenderer.Row(row.due(), row.line(), row.lineColor(), row.destination(), row.platform(), row.remark())),
+                "No departures", 896, 384);
+        assertTrue(java.util.Arrays.equals(usualBare.getRGB(0, 0, 896, 384, null, 0, 896), usual.getRGB(0, 0, 896, 384, null, 0, 896)),
+                "a usual board looks the same with or without them");
+        SplitFlapRenderer.Row before = new SplitFlapRenderer.Row("NOW", "B", BLUE, "Golden Beach", "2", SplitFlapRenderer.Remark.BOARDING);
+        List<SplitFlapRenderer.Row> done = SplitFlapRenderer.between(List.of(before), rows, SplitFlapRenderer.steps(), 1920, 768);
+        assertEquals("NERDY ST  GOLDEN BEACH", done.get(0).via(), "the calling points turn with the rest");
+    }
+
+    @Test
+    void aTerminalsBoardsHeadTheirPlatformsTrack() {
+        Station terminal = new Station("gc", "Grand Central", Map.of("14", Platform.of("14").withName("Track 14"),
+                "15", Platform.of("15").withName("Track 15"), "21", Platform.of("21")), null);
+        assertEquals("TRACK", DisplayService.platformTitle(terminal, List.of()), "the named ones are all tracks");
+        assertEquals("TRACK", DisplayService.platformTitle(terminal, List.of("14", "15")));
+        assertEquals("PLAT", DisplayService.platformTitle(terminal, List.of("21")), "a platform known by its number");
+        Station main = network().station("main").orElseThrow();
+        assertEquals("PLAT", DisplayService.platformTitle(main, List.of()));
+    }
+
+    @Test
     void flapsTurnThroughTheDrumToTheNewDepartures() {
         List<SplitFlapRenderer.Row> before = List.of(
                 new SplitFlapRenderer.Row("NOW", "A", RED, "New Village", "1", SplitFlapRenderer.Remark.BOARDING));

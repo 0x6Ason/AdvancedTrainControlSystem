@@ -19,7 +19,9 @@ import java.util.Map;
  * A departure board in the manner of an airport's split-flap board: every character on its own
  * flap with the split across it, columns for the time, the line, the destination, the platform
  * and a remark, column headings in amber. The board's size decides how many columns it shows
- * and how many departures: a board one frame high still shows three.
+ * and how many departures: a board one frame high still shows three. A board five frames high or
+ * more, the great board of a station's hall, shows under each destination the stations the train
+ * calls at on the way, in smaller flaps, as the big boards of real stations do.
  *
  * <p>The board is cheap to keep current. What never changes (the housing, the heading, the
  * column titles) is drawn once as the board's scene; every flap is drawn once per character,
@@ -50,13 +52,34 @@ public final class SplitFlapRenderer {
      * @param destination where the train goes; cut to the cells there are
      * @param platform    the platform, or null
      * @param turning     while the flaps turn, what the remark column shows (no colour yet)
+     * @param via         the stations it calls at before its destination, two spaces between names
+     *                    (see {@link #via}); empty for none. Only the great boards show them.
      */
     public record Row(String due, String line, int lineColor, String destination, @Nullable String platform, Remark remark,
-                      @Nullable String turning) {
+                      @Nullable String turning, String via) {
         public Row(String due, String line, int lineColor, String destination, @Nullable String platform, Remark remark) {
-            this(due, line, lineColor, destination, platform, remark, null);
+            this(due, line, lineColor, destination, platform, remark, null, "");
+        }
+
+        public Row(String due, String line, int lineColor, String destination, @Nullable String platform, Remark remark,
+                   @Nullable String turning) {
+            this(due, line, lineColor, destination, platform, remark, turning, "");
         }
     }
+
+    /** Calling points as a row carries them: the names as the flaps show them, two blank flaps between. */
+    public static String via(List<String> stations) {
+        List<String> names = new ArrayList<>();
+        for (String station : stations) {
+            String name = flapText(station).strip();
+            if (!name.isEmpty()) {
+                names.add(name);
+            }
+        }
+        return String.join(VIA_SEPARATOR, names);
+    }
+
+    static final String VIA_SEPARATOR = "  ";
 
     static final Color HOUSING = new Color(0x0C0C0D);
     static final Color FLAP_TOP = new Color(0x2A2B2E);
@@ -69,9 +92,13 @@ public final class SplitFlapRenderer {
     static final Color GREEN = new Color(0x4CD964);
     static final Color AMBER = new Color(0xFFC21A);
     static final Color RED = new Color(0xFF4B3E);
+    /** The calling points: the flaps' white, a little dimmer, so the destination stays first. */
+    static final Color VIA = new Color(0xC9C5BA);
 
     /** At most this many departures; a taller board gets larger flaps instead of empty rows. */
     static final int MAX_ROWS = 7;
+    /** From this height on (five frames) a wide board is a station's great board, with calling points. */
+    static final int GREAT_HEIGHT = 5 * 128;
 
     private SplitFlapRenderer() {
     }
@@ -81,7 +108,31 @@ public final class SplitFlapRenderer {
     /** Where everything goes, in whole pixels, worked out from the board's size. */
     record Layout(int pad, int header, int labels, int cell, int flapHeight, int gap, double rowGap,
                   int dueCells, int lineCells, int destinationCells, int platformCells, int remarkCells, int groupGap,
-                  int rows, int top) {
+                  int rows, int top, int viaCell, int viaHeight, int viaGap) {
+
+        /** Whether the rows have a line of calling points under the destination. */
+        boolean calling() {
+            return viaHeight > 0;
+        }
+
+        /** The height of a departure: its flaps, and the calling points under them. */
+        int rowHeight() {
+            return flapHeight + (calling() ? viaGap + viaHeight : 0);
+        }
+
+        /** How many small flaps the calling points have: as many as fit under the destination. */
+        int viaCells() {
+            if (!calling()) {
+                return 0;
+            }
+            int room = destinationCells * (cell + gap) - gap;
+            int pitch = viaCell + viaFlapGap();
+            return Math.max(1, (room + viaFlapGap()) / pitch);
+        }
+
+        int viaFlapGap() {
+            return (int) Math.max(1, Math.round(viaCell * 0.12));
+        }
 
         int x(int column) {
             int x = pad;
@@ -95,20 +146,21 @@ public final class SplitFlapRenderer {
         }
 
         int rowY(int row) {
-            return (int) Math.round(top + row * (flapHeight + rowGap));
+            return (int) Math.round(top + row * (rowHeight() + rowGap));
         }
     }
 
     static Layout layout(int width, int height) {
         int pad = (int) Math.round(Draw.clamp(Math.min(width, height) * 0.04, 4, 12));
-        int header = (int) Math.round(Draw.clamp(Math.min(height * 0.17, width * 0.075), 20, 46));
         boolean wide = width >= 640;
         boolean medium = width >= 384;
+        boolean great = wide && height >= GREAT_HEIGHT;
+        int header = (int) Math.round(Draw.clamp(Math.min(height * 0.17, width * 0.075), 20, great ? height * 0.1 : 46));
         double targetCells = wide ? 40 : medium ? 27 : 19;
         int minDestination = wide ? 16 : medium ? 12 : 8;
-        Layout layout = layout(width, height, pad, header, Draw.clamp((width - 2.0 * pad) / targetCells, 9, 18), wide, medium);
+        Layout layout = layout(width, height, pad, header, Draw.clamp((width - 2.0 * pad) / targetCells, 9, 18), wide, medium, great);
         while (layout.rows() > MAX_ROWS) {
-            Layout bigger = layout(width, height, pad, header, layout.cell() + layout.gap() + 1, wide, medium);
+            Layout bigger = layout(width, height, pad, header, layout.cell() + layout.gap() + 1, wide, medium, great);
             if (bigger.destinationCells() < minDestination || bigger.rows() < MAX_ROWS) {
                 break;
             }
@@ -117,14 +169,15 @@ public final class SplitFlapRenderer {
         // Room left over on a tall board is shared out between the rows, as far as a half flap each.
         int rows = Math.min(layout.rows(), MAX_ROWS);
         double room = height - layout.top() - pad * 0.6;
-        double used = rows * layout.flapHeight() + (rows - 1) * layout.rowGap();
+        double used = rows * layout.rowHeight() + (rows - 1) * layout.rowGap();
         double rowGap = layout.rowGap() + (rows > 1 ? Math.min((room - used) / (rows - 1), layout.flapHeight() * 0.5) : 0);
         return new Layout(layout.pad(), layout.header(), layout.labels(), layout.cell(), layout.flapHeight(), layout.gap(),
                 rowGap, layout.dueCells(), layout.lineCells(), layout.destinationCells(), layout.platformCells(),
-                layout.remarkCells(), layout.groupGap(), rows, layout.top());
+                layout.remarkCells(), layout.groupGap(), rows, layout.top(), layout.viaCell(), layout.viaHeight(), layout.viaGap());
     }
 
-    private static Layout layout(int width, int height, int pad, int header, double pitch, boolean wide, boolean medium) {
+    private static Layout layout(int width, int height, int pad, int header, double pitch, boolean wide, boolean medium,
+                                 boolean great) {
         int gap = (int) Math.max(1, Math.round(pitch * 0.12));
         int cell = (int) Math.round(pitch - gap);
         int flapHeight = (int) Math.round(cell * 1.5);
@@ -136,12 +189,17 @@ public final class SplitFlapRenderer {
         int groups = 3 + (platformCells > 0 ? 1 : 0) + (remarkCells > 0 ? 1 : 0);
         int fixed = (dueCells + lineCells + platformCells + remarkCells) * (cell + gap) + (groups - 1) * groupGap;
         int destinationCells = Math.max(4, (width - 2 * pad - fixed) / (cell + gap));
-        int labels = height >= 160 || medium ? (int) Math.round(Draw.clamp(cell * 0.8, 8, 13)) : 0;
+        int labels = height >= 160 || medium ? (int) Math.round(Draw.clamp(cell * 0.8, 8, great ? Math.max(13, cell * 0.6) : 13)) : 0;
         int rowGap = (int) Math.max(2, Math.round(flapHeight * 0.16));
         int top = (int) Math.round(header + labels + pad * 0.8);
-        int rows = Math.max(1, (int) Math.floor((height - top - pad * 0.6 + rowGap) / (flapHeight + rowGap)));
+        // The calling points: flaps a little over half as large, just under the destination's.
+        int viaCell = great ? (int) Math.max(5, Math.round(cell * 0.56)) : 0;
+        int viaHeight = great ? (int) Math.round(viaCell * 1.5) : 0;
+        int viaGap = great ? (int) Math.max(1, Math.round(flapHeight * 0.06)) : 0;
+        int rowHeight = flapHeight + (great ? viaGap + viaHeight : 0);
+        int rows = Math.max(1, (int) Math.floor((height - top - pad * 0.6 + rowGap) / (rowHeight + rowGap)));
         return new Layout(pad, header, labels, cell, flapHeight, gap, rowGap, dueCells, lineCells, destinationCells,
-                platformCells, remarkCells, groupGap, rows, top);
+                platformCells, remarkCells, groupGap, rows, top, viaCell, viaHeight, viaGap);
     }
 
     /** How many departures a board of this size shows. */
@@ -193,13 +251,19 @@ public final class SplitFlapRenderer {
      * the station, the column titles. Drawn once per board and size.
      */
     public static MapPixels scene(String station, @Nullable String platforms, int clockLength, int width, int height) {
+        return scene(station, platforms, PLATFORM_TITLE, clockLength, width, height);
+    }
+
+    /** The column title of the platforms where they are called something else, such as {@code TRACK}. */
+    public static MapPixels scene(String station, @Nullable String platforms, String platformTitle, int clockLength, int width,
+                                  int height) {
         BufferedImage image = Draw.canvas(width, height, HOUSING);
         Graphics2D g = Draw.graphics(image);
         try {
             Layout layout = layout(width, height);
             header(g, layout, station, platforms, clockLength, width);
             if (layout.labels() > 0) {
-                labels(g, layout);
+                labels(g, layout, platformTitle);
             }
             return MapPixels.of(image);
         } finally {
@@ -289,10 +353,13 @@ public final class SplitFlapRenderer {
         g.fill(new Rectangle2D.Double(0, h - 1, width, 1));
     }
 
-    private static void labels(Graphics2D g, Layout layout) {
+    /** The usual title of the platform column. */
+    public static final String PLATFORM_TITLE = "PLAT";
+
+    private static void labels(Graphics2D g, Layout layout, String platformTitle) {
         Font font = Draw.of(Fonts.FLAP, layout.labels() * 0.95);
         double middle = layout.header() + layout.labels() * 0.62 + layout.pad() * 0.3;
-        String[] titles = {"DUE", "LINE", "DESTINATION", "PLAT", "REMARKS"};
+        String[] titles = {"DUE", "LINE", "DESTINATION", platformTitle, "REMARKS"};
         int[] cells = {layout.dueCells(), layout.lineCells(), layout.destinationCells(), layout.platformCells(), layout.remarkCells()};
         for (int column = 0; column < titles.length; column++) {
             if (cells[column] > 0) {
@@ -319,6 +386,33 @@ public final class SplitFlapRenderer {
             cells(cache, board, layout, layout.x(4), y, layout.remarkCells(),
                     row.turning() != null ? row.turning() : row.remark().text(), false, remarkColour);
         }
+        if (layout.calling()) {
+            viaCells(cache, board, layout, y, fitVia(row.via(), layout.viaCells()));
+        }
+    }
+
+    /** The calling points that fit: whole names from the first, as many as the small flaps hold. */
+    static String fitVia(String via, int cells) {
+        String text = via.toUpperCase(Locale.ROOT).stripTrailing();
+        if (text.length() <= cells) {
+            return text;
+        }
+        int cut = text.lastIndexOf(VIA_SEPARATOR, cells);
+        while (cut > 0 && text.charAt(cut - 1) == ' ') {
+            cut--;
+        }
+        return cut > 0 ? text.substring(0, cut) : text.substring(0, cells).stripTrailing();
+    }
+
+    private static void viaCells(Cache cache, MapPixels board, Layout layout, int rowY, String text) {
+        int y = rowY + layout.flapHeight() + layout.viaGap();
+        int x = layout.x(2);
+        int pitch = layout.viaCell() + layout.viaFlapGap();
+        for (int index = 0; index < layout.viaCells(); index++) {
+            String c = index < text.length() ? String.valueOf(text.charAt(index)).strip() : "";
+            board.blit(cache.flap(new FlapKey(layout.viaCell(), layout.viaHeight(), c, false, c.isEmpty() ? 0 : VIA.getRGB(),
+                    FLAP_TOP.getRGB(), FLAP_BOTTOM.getRGB())), x + index * pitch, y);
+        }
     }
 
     private static void blankRow(Cache cache, MapPixels board, Layout layout, int y, String message) {
@@ -330,6 +424,9 @@ public final class SplitFlapRenderer {
         }
         if (layout.remarkCells() > 0) {
             cells(cache, board, layout, layout.x(4), y, layout.remarkCells(), "", false, LETTER);
+        }
+        if (layout.calling()) {
+            viaCells(cache, board, layout, y, "");
         }
     }
 
@@ -446,10 +543,14 @@ public final class SplitFlapRenderer {
             String platform = turn(a == null || a.platform() == null ? "" : a.platform(), b.platform() == null ? "" : b.platform(),
                     Math.max(1, layout.platformCells()), true, step);
             String remarkText = turn(a == null ? "" : a.remark().text(), b.remark().text(), Math.max(1, layout.remarkCells()), false, step);
+            String via = layout.calling()
+                    ? turn(a == null ? "" : fitVia(a.via(), layout.viaCells()), fitVia(b.via(), layout.viaCells()),
+                    layout.viaCells(), false, step)
+                    : b.via();
             boolean lineTurned = a == null || step >= 2;
             Remark remark = remarkText.strip().equals(b.remark().text()) ? b.remark() : Remark.NONE;
             rows.add(new Row(due, lineTurned ? b.line() : a.line(), lineTurned ? b.lineColor() : a.lineColor(),
-                    destination, platform, remark, remark == Remark.NONE ? remarkText : null));
+                    destination, platform, remark, remark == Remark.NONE ? remarkText : null, via));
         }
         return rows;
     }
