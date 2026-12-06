@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+
+- A departure board shows at most two trains of one service while a train of another service is
+  waiting for a row, so one busy line no longer fills a station's board. Rows left over still go
+  to the next trains.
+
 ## 0.2.13 (2026-12-06)
 
 ### Added

@@ -475,8 +475,9 @@ public final class DisplayService {
             boards.put(display.id(), state);
         }
         List<SplitFlapRenderer.Row> rows = new ArrayList<>();
-        for (Departures.Departure departure : departures.departures(station.id(), display::includesPlatform,
-                SplitFlapRenderer.rows(width, height))) {
+        int shown = SplitFlapRenderer.rows(width, height);
+        for (Departures.Departure departure : mixed(departures.departures(station.id(), display::includesPlatform,
+                shown * CANDIDATES), shown, SAME_SERVICE)) {
             Line line = network.line(departure.service().key().lineId()).orElse(null);
             if (line != null) {
                 rows.add(row(departure, line, network));
@@ -573,6 +574,43 @@ public final class DisplayService {
             return WayfindingSigns.platformNames(station, platforms);
         }
         return (platforms.size() == 1 ? "Platform " : "Platforms ") + String.join(", ", platforms);
+    }
+
+    /** A board shows at most this many trains of one service while trains of others wait for a row. */
+    static final int SAME_SERVICE = 2;
+    /** How many departures a board looks through for each row it has, to find the others. */
+    private static final int CANDIDATES = 4;
+
+    /**
+     * The departures a board shows: soonest first, but no more than {@code perService} of one
+     * service (one line's trains on one pattern) while another service's train is waiting for a row,
+     * so a busy line does not fill the board. Rows still free afterwards go to the next trains,
+     * whatever their service: a station with one service shows as many of its trains as it has rows.
+     */
+    static List<Departures.Departure> mixed(List<Departures.Departure> soonestFirst, int rows, int perService) {
+        Map<ServiceKey, Integer> counts = new HashMap<>();
+        Set<Departures.Departure> picked = new HashSet<>();
+        for (Departures.Departure departure : soonestFirst) {
+            if (picked.size() >= rows) {
+                break;
+            }
+            if (counts.merge(departure.service().key(), 1, Integer::sum) <= perService) {
+                picked.add(departure);
+            }
+        }
+        for (Departures.Departure departure : soonestFirst) {
+            if (picked.size() >= rows) {
+                break;
+            }
+            picked.add(departure);
+        }
+        List<Departures.Departure> result = new ArrayList<>();
+        for (Departures.Departure departure : soonestFirst) {
+            if (picked.contains(departure)) {
+                result.add(departure);
+            }
+        }
+        return result;
     }
 
     /**

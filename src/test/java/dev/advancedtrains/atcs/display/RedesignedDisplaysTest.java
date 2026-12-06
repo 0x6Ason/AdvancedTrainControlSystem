@@ -142,6 +142,28 @@ class RedesignedDisplaysTest {
     }
 
     @Test
+    void aBusyServiceDoesNotFillTheBoardWhileOthersWait() {
+        Network network = network();
+        Service north = network.service(ServiceKey.parse("a/north")).orElseThrow();
+        Service shuttle = network.service(ServiceKey.parse("b/x")).orElseThrow();
+        List<Departures.Departure> soonest = new java.util.ArrayList<>();
+        for (int i = 1; i <= 5; i++) {
+            soonest.add(new Departures.Departure("a" + i, north, 1, null, OptionalDouble.of(i * 10), Departures.Status.EN_ROUTE));
+        }
+        soonest.add(new Departures.Departure("b1", shuttle, 0, null, OptionalDouble.of(60), Departures.Status.EN_ROUTE));
+        soonest.add(new Departures.Departure("b2", shuttle, 0, null, OptionalDouble.of(70), Departures.Status.EN_ROUTE));
+        assertEquals(List.of("a1", "a2", "b1", "b2"),
+                DisplayService.mixed(soonest, 4, 2).stream().map(Departures.Departure::trainId).toList(),
+                "two of line A, then line B's trains, soonest first");
+        assertEquals(List.of("a1", "a2", "a3", "b1", "b2"),
+                DisplayService.mixed(soonest, 5, 2).stream().map(Departures.Departure::trainId).toList(),
+                "a row left over goes to the next train");
+        assertEquals(List.of("a1", "a2", "a3", "a4"),
+                DisplayService.mixed(soonest.subList(0, 5), 4, 2).stream().map(Departures.Departure::trainId).toList(),
+                "with one service the board still fills");
+    }
+
+    @Test
     void aTerminalsBoardsHeadTheirPlatformsTrack() {
         Station terminal = new Station("gc", "Grand Central", Map.of("14", Platform.of("14").withName("Track 14"),
                 "15", Platform.of("15").withName("Track 15"), "21", Platform.of("21")), null);

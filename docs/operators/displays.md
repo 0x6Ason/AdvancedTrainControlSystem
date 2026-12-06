@@ -33,6 +33,8 @@ remark's colour. When the departures change, the flaps turn through the alphabet
 for about a second; `displays.board-animation: false` changes them at once. A board shows the
 minutes, so it changes about once a minute per departure, and only while a player is within 96
 blocks.
+It lists the soonest trains, but no more than two of one service while another service has a
+train waiting; rows still free go to the next trains.
 
 A board five frames wide and five frames high or more is a station's great board, the kind that
 hangs in the hall of a terminal: under each destination a line of smaller flaps lists the stations
