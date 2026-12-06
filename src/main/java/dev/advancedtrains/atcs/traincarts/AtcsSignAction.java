@@ -88,7 +88,11 @@ public final class AtcsSignAction extends SignAction {
             case AtcsSign.StationSign station -> station(info, station, train, entering);
             case AtcsSign.SwitchSign switcher -> switchRails(info, switcher, train, entering);
             // A train a dispatcher sent to the depot keeps that order past service and clear signs.
-            case AtcsSign.ServiceSign service when entering && info.isPowered() && !toDepot(train) -> runtime.assign(train, service.service());
+            case AtcsSign.ServiceSign service when entering && info.isPowered() && !toDepot(train) -> {
+                Block block = info.getBlock();
+                runtime.assign(train, service.services().size() == 1 || block == null
+                        ? service.service() : service.take(runtime.nextTurn(position(block))));
+            }
             case AtcsSign.ClearSign ignored when entering && info.isPowered() && !toDepot(train) -> runtime.unassign(train, true);
             case AtcsSign.DepotSign ignored when entering && info.isPowered() -> runtime.atDepot(train);
             case AtcsSign.BlockSign block -> block(info, block, train, entering);
@@ -319,9 +323,14 @@ public final class AtcsSignAction extends SignAction {
                 }
             }
             case AtcsSign.ServiceSign service -> {
-                options.setName("ATCS service").setDescription("assign trains to service " + service.service());
-                if (network.service(service.service()).isEmpty()) {
-                    warn(event, "Service '" + service.service() + "' does not exist yet; create it with /atcs service create");
+                options.setName("ATCS service").setDescription(service.services().size() == 1
+                        ? "assign trains to service " + service.service()
+                        : "assign trains to services " + service.services().stream().map(Object::toString)
+                        .collect(java.util.stream.Collectors.joining(" and ")) + " in turn");
+                for (var key : service.services()) {
+                    if (network.service(key).isEmpty()) {
+                        warn(event, "Service '" + key + "' does not exist yet; create it with /atcs service create");
+                    }
                 }
             }
             case AtcsSign.ClearSign ignored ->

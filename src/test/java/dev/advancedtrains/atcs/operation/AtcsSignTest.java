@@ -41,6 +41,11 @@ class AtcsSignTest {
     void parsesServiceAndClearSigns() {
         assertEquals(new AtcsSign.ServiceSign(ServiceKey.parse("a/north")), AtcsSign.parse("atcs service", "a/north", ""));
         assertEquals(new AtcsSign.ServiceSign(ServiceKey.parse("a/north")), AtcsSign.parse("atcs assign", "a", "north"));
+        AtcsSign.ServiceSign turns = (AtcsSign.ServiceSign) AtcsSign.parse("atcs service", "s/local", "s/express");
+        assertEquals(List.of(ServiceKey.parse("s/local"), ServiceKey.parse("s/express")), turns.services(), "two services: in turn");
+        assertEquals(ServiceKey.parse("s/local"), turns.take(0));
+        assertEquals(ServiceKey.parse("s/express"), turns.take(1));
+        assertEquals(ServiceKey.parse("s/local"), turns.take(2));
         assertInstanceOf(AtcsSign.ClearSign.class, AtcsSign.parse("atcs clear", "", ""));
     }
 

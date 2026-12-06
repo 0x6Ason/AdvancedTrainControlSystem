@@ -22,6 +22,9 @@ import java.util.regex.Pattern;
  * gap 90s block       hold until 90 s after the last train of the line left, and until the
  *                     section ahead is clear
  * even                hold a train that is catching up the one in front, so trains spread out
+ * overtake            hold a faster train (an express) until it will not run up behind a train of
+ *                     its line it cannot get past: it either overtakes it where they use different
+ *                     tracks (a pass stop that names another platform) or keeps clear of it
  * at :00 :30          leave at fixed minutes past the hour (at /15: every quarter hour)
  * </pre>
  *
@@ -36,6 +39,8 @@ import java.util.regex.Pattern;
  * @param holdForSection   whether to wait for the track ahead to be clear, or null for the default
  * @param evenSpacing      whether to hold a train that is catching up, or null for the default
  * @param departureMinutes minutes past the hour at which trains leave; empty for no timetable
+ * @param overtaking       whether to hold a faster train so it does not run up behind a slower one
+ *                         of its line where it cannot pass, or null for no
  */
 public record StopOptions(
         double dwellSeconds,
@@ -47,17 +52,18 @@ public record StopOptions(
         double headwaySeconds,
         @Nullable Boolean holdForSection,
         @Nullable Boolean evenSpacing,
-        List<Integer> departureMinutes) {
+        List<Integer> departureMinutes,
+        @Nullable Boolean overtaking) {
 
-    public static final StopOptions DEFAULT = new StopOptions(-1, Heading.CONTINUE, false, 0, 0, 0, -1, null, null, List.of());
+    public static final StopOptions DEFAULT = new StopOptions(-1, Heading.CONTINUE, false, 0, 0, 0, -1, null, null, List.of(), null);
 
     private static final Pattern NUMBER = Pattern.compile("(-?\\d+(?:\\.\\d+)?)(s|sec|m|b|v)?");
     private static final Pattern MINUTE = Pattern.compile(":?(\\d{1,2})");
     private static final Pattern EVERY = Pattern.compile("/(\\d{1,2})");
 
     public static final String HELP = "use a dwell time (10s), a direction (continue, reverse, left, right), 'route',"
-            + " an offset (2.5m), a launch distance (30b), a launch speed (0.4v), 'gap <seconds>', 'block', 'even'"
-            + " or 'at :00 :30' (or 'at /15') for departures at fixed minutes";
+            + " an offset (2.5m), a launch distance (30b), a launch speed (0.4v), 'gap <seconds>', 'block', 'even',"
+            + " 'overtake' or 'at :00 :30' (or 'at /15') for departures at fixed minutes";
 
     public StopOptions {
         departureMinutes = List.copyOf(new TreeSet<>(departureMinutes));
@@ -70,7 +76,14 @@ public record StopOptions(
 
     public StopOptions(double dwellSeconds, Heading heading, boolean autoRoute, double offset, double launchDistance,
                        double launchSpeed, double headwaySeconds, @Nullable Boolean holdForSection) {
-        this(dwellSeconds, heading, autoRoute, offset, launchDistance, launchSpeed, headwaySeconds, holdForSection, null, List.of());
+        this(dwellSeconds, heading, autoRoute, offset, launchDistance, launchSpeed, headwaySeconds, holdForSection, null, List.of(), null);
+    }
+
+    public StopOptions(double dwellSeconds, Heading heading, boolean autoRoute, double offset, double launchDistance,
+                       double launchSpeed, double headwaySeconds, @Nullable Boolean holdForSection, @Nullable Boolean evenSpacing,
+                       List<Integer> departureMinutes) {
+        this(dwellSeconds, heading, autoRoute, offset, launchDistance, launchSpeed, headwaySeconds, holdForSection, evenSpacing,
+                departureMinutes, null);
     }
 
     /**
@@ -90,6 +103,7 @@ public record StopOptions(
         double headway = -1;
         Boolean hold = null;
         Boolean even = null;
+        Boolean overtake = null;
         List<Integer> minutes = new ArrayList<>();
         String[] words = text.split("[\\s,]+");
         for (int index = 0; index < words.length; index++) {
@@ -116,6 +130,14 @@ public record StopOptions(
                 }
                 case "noeven", "noregulate" -> {
                     even = false;
+                    continue;
+                }
+                case "overtake", "overtaking" -> {
+                    overtake = true;
+                    continue;
+                }
+                case "noovertake" -> {
+                    overtake = false;
                     continue;
                 }
                 case "gap", "headway" -> {
@@ -199,7 +221,7 @@ public record StopOptions(
         }
         try {
             return new StopOptions(dwell, heading == null ? Heading.CONTINUE : heading, route, offset, launch, speed, headway,
-                    hold, even, minutes);
+                    hold, even, minutes, overtake);
         } catch (IllegalArgumentException exception) {
             throw new IllegalArgumentException(exception.getMessage() + " (" + HELP + ")", exception);
         }
@@ -273,6 +295,10 @@ public record StopOptions(
         }
         if (hasTimetable()) {
             text.append("; depart at ").append(formatMinutes(departureMinutes)).append(" past the hour");
+        }
+        if (overtaking != null) {
+            text.append(overtaking ? "; hold a faster train until it will overtake the train ahead or keep clear of it"
+                    : "; never hold for overtaking");
         }
         return text.toString();
     }

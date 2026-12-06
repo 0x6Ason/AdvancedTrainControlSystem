@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Added
+
+- Services in turn: an `atcs service` sign with a service on line 3 and another on line 4 assigns
+  passing trains to them in turn, so every other train can run as an express on the same tracks.
+- Overtaking: the station sign option `overtake` holds a faster train (an express) until it will
+  not run up behind a slower train of its line that it cannot pass. It leaves once it will either
+  overtake that train where they use different tracks (its service runs through there as
+  `~station:track` on another track than the other train stands at) or reach every station
+  after the other has left it. Trains running the other way are left out; the hold is at most
+  90 s past the dwell and shows as "overtaking" in hold reasons.
+
 ### Changed
 
 - A departure board shows at most two trains of one service while a train of another service is

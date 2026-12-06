@@ -149,7 +149,114 @@ public final class RailwayRuntime {
             }
             return eta.secondsUntil(journey, service, target, clock.instant());
         }
+
+        @Override
+        public List<StationControl.Visit> visitsAhead(JourneySnapshot journey, int count) {
+            return RailwayRuntime.this.visitsAhead(journey, count, clock.instant());
+        }
+
+        @Override
+        public List<StationControl.Visit> route(ServiceKey service, int index, int count) {
+            return RailwayRuntime.this.routeFrom(service, index, count);
+        }
     };
+
+    /**
+     * The stations a train reaches next on its service, timed from now by the estimator: a
+     * standing train starts with the station it stands at, leaving when its dwell is up.
+     */
+    private List<StationControl.Visit> visitsAhead(JourneySnapshot journey, int count, Instant now) {
+        Service service = journey.service() == null ? null : store.network().service(journey.service()).orElse(null);
+        if (service == null || journey.phase() == JourneyPhase.COMPLETED || journey.phase() == JourneyPhase.IDLE) {
+            return List.of();
+        }
+        boolean standing = journey.phase() == JourneyPhase.AT_STOP && journey.lastIndex() >= 0;
+        int start = standing ? journey.lastIndex() : service.nextIndex(journey.lastIndex());
+        List<StationControl.Visit> visits = new ArrayList<>();
+        int index = start;
+        while (index >= 0 && visits.size() < count) {
+            Stop stop = service.stop(index);
+            double arrive;
+            double leave;
+            if (standing && index == journey.lastIndex()) {
+                arrive = 0;
+                double stood = journey.arrivedAt() == null ? 0 : Duration.between(journey.arrivedAt(), now).toMillis() / 1000.0;
+                leave = Math.max(1, eta.dwell(service, index) - stood);
+            } else {
+                OptionalDouble until = eta.secondsUntil(journey, service, index, now);
+                if (until.isEmpty()) {
+                    break;
+                }
+                arrive = until.getAsDouble();
+                leave = arrive + (stop.stops() ? eta.dwell(service, index) : 0);
+            }
+            visits.add(new StationControl.Visit(stop.stationId(), platformOf(service, index), stop.stops(), arrive, leave));
+            index = service.nextIndex(index);
+            if (index == start) {
+                break;
+            }
+        }
+        return visits;
+    }
+
+    /**
+     * The stations a train of the service reaches after leaving stop {@code index}, timed from its
+     * departure with learned run and dwell times (track length at the usual speed where nothing is
+     * learned). Leaving its last stop, a train runs on as the service it continues as.
+     */
+    private List<StationControl.Visit> routeFrom(ServiceKey key, int index, int count) {
+        Network network = store.network();
+        Service service = network.service(key).orElse(null);
+        if (service == null || index < 0 || index >= service.size()) {
+            return List.of();
+        }
+        if (service.nextIndex(index) < 0 && service.continuesAs() != null) {
+            Service next = network.service(service.continuesAs()).orElse(null);
+            int at = -1;
+            for (int candidate = 0; next != null && candidate < next.size(); candidate++) {
+                if (next.stop(candidate).stationId().equals(service.stop(index).stationId())) {
+                    at = candidate;
+                    break;
+                }
+            }
+            if (next == null || at < 0) {
+                return List.of();
+            }
+            service = next;
+            index = at;
+        }
+        List<StationControl.Visit> visits = new ArrayList<>();
+        double clock = 0;
+        int from = index;
+        while (visits.size() < count) {
+            int to = service.nextIndex(from);
+            if (to < 0 || to == index) {
+                break;
+            }
+            OptionalDouble run = times.segmentSeconds(service, from);
+            if (run.isEmpty()) {
+                run = priors.segmentSeconds(service, from);
+            }
+            if (run.isEmpty()) {
+                break;
+            }
+            clock += run.getAsDouble();
+            Stop stop = service.stop(to);
+            double arrive = clock;
+            if (stop.stops()) {
+                clock += eta.dwell(service, to);
+            }
+            visits.add(new StationControl.Visit(stop.stationId(), platformOf(service, to), stop.stops(), arrive, clock));
+            from = to;
+        }
+        return visits;
+    }
+
+    /** The platform a service uses at a stop: the one it names, else the one its trains were last seen at. */
+    private @Nullable String platformOf(Service service, int index) {
+        String named = service.stop(index).platformId();
+        return named != null ? named : times.usualPlatform(service, index).orElse(null);
+    }
     /** The hold reason last logged per train, so debug output shows changes only. */
     private final Map<String, String> holdReasons = new HashMap<>();
     /** Short turns a dispatcher ordered: the station at which each train turns back. */
@@ -1671,6 +1778,16 @@ public final class RailwayRuntime {
     // ---------------------------------------------------------------- commands and queries
 
     /** Assigns a service explicitly (command, ATCS sign, spawn sign) and stores it on the train. */
+    /** How many trains each turn-taking service sign has assigned, to give the next its turn. */
+    private final Map<BlockPos, Long> turns = new HashMap<>();
+
+    /** The turn of the next train at a service sign that hands out services in turn, counting from 0. */
+    public long nextTurn(BlockPos sign) {
+        long turn = turns.getOrDefault(sign, 0L);
+        turns.put(sign, turn + 1);
+        return turn;
+    }
+
     public List<JourneyEvent> assign(TrainHandle train, ServiceKey service) {
         return assign(train, service, false);
     }

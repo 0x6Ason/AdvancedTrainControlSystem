@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -29,8 +30,9 @@ import java.util.function.Function;
  * What an {@code atcs station} sign does with a train: whether it stops there at all (an express
  * runs through), and when it may leave again: not before its dwell, not before the headway after
  * the previous train of its line, not while the train ahead has yet to reach the next station,
- * not before its timetabled minute, and, with even spacing, not while it is catching up the train
- * in front. A dispatcher can also hold a train by hand. Pure logic over the journeys ATCS already
+ * not before its timetabled minute, with even spacing not while it is catching up the train in
+ * front, and with overtaking not while it would run up behind a slower train of its line that it
+ * cannot get past. A dispatcher can also hold a train by hand. Pure logic over the journeys ATCS already
  * tracks; the TrainCarts adapter turns the answers into actions.
  */
 public final class StationControl {
@@ -46,6 +48,12 @@ public final class StationControl {
     static final double TIMETABLE_HOLD_SECONDS = 3660;
     /** Even spacing ignores differences smaller than this. */
     static final double EVEN_TOLERANCE_SECONDS = 2;
+    /** Overtaking holds a train at most this long beyond its dwell. */
+    static final double OVERTAKING_MAX_HOLD = 90;
+    /** A train that cannot pass reaches a station no sooner than this after the train ahead has left it. */
+    static final double OVERTAKING_MARGIN_SECONDS = 6;
+    /** How many stations ahead overtaking looks. */
+    static final int OVERTAKING_LOOKAHEAD = 8;
 
     /**
      * Configured behaviour, from {@code control:} in config.yml.
@@ -109,10 +117,18 @@ public final class StationControl {
             double maxHoldSeconds,
             boolean evenSpacing,
             double evenMaxHoldSeconds,
-            List<Integer> departureMinutes) {
+            List<Integer> departureMinutes,
+            boolean overtaking) {
 
         public Plan {
             departureMinutes = List.copyOf(departureMinutes);
+        }
+
+        public Plan(double dwellSeconds, Heading heading, boolean autoRoute, double offset, double launchDistance,
+                    double launchSpeed, double headwaySeconds, boolean holdForSection, double maxHoldSeconds,
+                    boolean evenSpacing, double evenMaxHoldSeconds, List<Integer> departureMinutes) {
+            this(dwellSeconds, heading, autoRoute, offset, launchDistance, launchSpeed, headwaySeconds, holdForSection,
+                    maxHoldSeconds, evenSpacing, evenMaxHoldSeconds, departureMinutes, false);
         }
 
         public static Plan of(StopOptions options, Rules rules) {
@@ -133,18 +149,19 @@ public final class StationControl {
                     rules.maxHoldSeconds(),
                     options.evenSpacing() != null ? options.evenSpacing() : rules.evenSpacing(),
                     rules.evenMaxHoldSeconds(),
-                    options.departureMinutes());
+                    options.departureMinutes(),
+                    Boolean.TRUE.equals(options.overtaking()));
         }
 
         /** The same stop, leaving the other way: a short turn. */
         public Plan withHeading(Heading newHeading) {
             return new Plan(dwellSeconds, newHeading, autoRoute, offset, launchDistance, launchSpeed, headwaySeconds,
-                    holdForSection, maxHoldSeconds, evenSpacing, evenMaxHoldSeconds, departureMinutes);
+                    holdForSection, maxHoldSeconds, evenSpacing, evenMaxHoldSeconds, departureMinutes, overtaking);
         }
 
         public Plan withDepartureMinutes(List<Integer> minutes) {
             return new Plan(dwellSeconds, heading, autoRoute, offset, launchDistance, launchSpeed, headwaySeconds,
-                    holdForSection, maxHoldSeconds, evenSpacing, evenMaxHoldSeconds, minutes);
+                    holdForSection, maxHoldSeconds, evenSpacing, evenMaxHoldSeconds, minutes, overtaking);
         }
 
         public boolean hasTimetable() {
@@ -153,7 +170,7 @@ public final class StationControl {
 
         /** Whether the train may have to wait beyond its dwell time. */
         public boolean mayHold() {
-            return headwaySeconds > 0 || holdForSection || evenSpacing || hasTimetable();
+            return headwaySeconds > 0 || holdForSection || evenSpacing || overtaking || hasTimetable();
         }
 
         /**
@@ -172,6 +189,22 @@ public final class StationControl {
 
         /** Seconds until the train reaches the platform's station on its service, when it is heading there. */
         OptionalDouble untilArrivalAt(JourneySnapshot journey, PlatformRef platform);
+
+        /**
+         * The stations the train reaches next, as far as {@code count}, timed in seconds from now;
+         * a train standing at a station starts with it. Empty when unknown.
+         */
+        default List<Visit> visitsAhead(JourneySnapshot journey, int count) {
+            return List.of();
+        }
+
+        /**
+         * The stations a train of the service reaches after leaving stop {@code index}, as far as
+         * {@code count}, timed in seconds from its departure. Empty when unknown.
+         */
+        default List<Visit> route(ServiceKey service, int index, int count) {
+            return List.of();
+        }
 
         Lookahead NONE = new Lookahead() {
             @Override
@@ -208,6 +241,11 @@ public final class StationControl {
     private final Map<String, Standing> standing = new HashMap<>();
     /** Trains a dispatcher holds, with the reason given. */
     private final Map<String, String> manualHolds = new HashMap<>();
+    /** When each overtaking train may leave, as last worked out: estimates ask many times a second. */
+    private final Map<String, CachedLeave> overtakingLeaves = new HashMap<>();
+
+    private record CachedLeave(Instant worked, Instant leave) {
+    }
 
     public StationControl() {
         this(ZoneId.systemDefault());
@@ -216,6 +254,13 @@ public final class StationControl {
     /** @param zone the clock timetables are read in */
     public StationControl(ZoneId zone) {
         this.zone = zone;
+    }
+
+    /**
+     * A train at a station on its way: when it gets there and when it leaves (the same for a
+     * station it runs through), and the platform it uses there, when known.
+     */
+    public record Visit(String stationId, @Nullable String platformId, boolean stops, double arrive, double leave) {
     }
 
     /** A train at an {@code atcs station} sign: where, under which plan, since when. */
@@ -234,6 +279,7 @@ public final class StationControl {
     /** The train left its platform (or was removed); it stands under no rule any more. */
     public void left(String trainId) {
         standing.remove(trainId);
+        overtakingLeaves.remove(trainId);
     }
 
     // ---------------------------------------------------------------- dispatcher
@@ -302,6 +348,9 @@ public final class StationControl {
         OptionalDouble even = evenHold(trainId, stand, mine, journeys, now, lookahead);
         if (even.isPresent()) {
             remaining = Math.max(remaining, even.getAsDouble());
+        }
+        if (plan.overtaking() && mine != null) {
+            remaining = Math.max(remaining, overtakingHold(trainId, stand, mine, journeys, remaining, now, lookahead));
         }
         double capped = Math.min(remaining, Math.max(dwellLeft, plan.holdLimitSeconds()));
         if (manualHolds.containsKey(trainId)) {
@@ -374,6 +423,138 @@ public final class StationControl {
         double stood = seconds(stand.arrivedAt(), now);
         double allowance = Math.max(0, plan.dwellSeconds() + plan.evenMaxHoldSeconds() - stood);
         return OptionalDouble.of(Math.min(extra, allowance));
+    }
+
+    /**
+     * When a train may leave so that it never runs up behind a slower train of its line where it
+     * cannot get past: no sooner than {@code earliest}, then the first second at which, at every
+     * station ahead where the other train stands and this one runs through on the same track, it
+     * arrives only after the other has left, unless it overtakes the other on another track on the
+     * way. Trains going the other way are left out. Never more than {@link #OVERTAKING_MAX_HOLD}
+     * past the dwell.
+     */
+    private double overtakingHold(String trainId, Standing stand, ServiceKey mine, Collection<JourneySnapshot> journeys,
+                                  double earliest, Instant now, Lookahead lookahead) {
+        CachedLeave cached = overtakingLeaves.get(trainId);
+        if (cached != null && !now.isBefore(cached.worked()) && seconds(cached.worked(), now) < 1) {
+            return Math.max(earliest, seconds(now, cached.leave()));
+        }
+        double wait = overtakingWait(trainId, stand, mine, journeys, earliest, now, lookahead);
+        overtakingLeaves.put(trainId, new CachedLeave(now, now.plusMillis(Math.round(Math.max(0, wait) * 1000))));
+        return wait;
+    }
+
+    private double overtakingWait(String trainId, Standing stand, ServiceKey mine, Collection<JourneySnapshot> journeys,
+                                  double earliest, Instant now, Lookahead lookahead) {
+        JourneySnapshot self = null;
+        for (JourneySnapshot journey : journeys) {
+            if (journey.trainId().equals(trainId)) {
+                self = journey;
+            }
+        }
+        if (self == null || self.lastIndex() < 0) {
+            return earliest;
+        }
+        List<Visit> route = lookahead.route(mine, self.lastIndex(), OVERTAKING_LOOKAHEAD);
+        if (route.isEmpty()) {
+            return earliest;
+        }
+        List<List<Visit>> ahead = new ArrayList<>();
+        for (JourneySnapshot other : journeys) {
+            if (other.trainId().equals(trainId) || other.service() == null || !other.service().lineId().equals(mine.lineId())
+                    || other.phase() == JourneyPhase.COMPLETED || other.phase() == JourneyPhase.IDLE) {
+                continue;
+            }
+            List<Visit> visits = lookahead.visitsAhead(other, OVERTAKING_LOOKAHEAD + 2);
+            if (sameWay(route, visits)) {
+                ahead.add(visits);
+            }
+        }
+        if (ahead.isEmpty()) {
+            return earliest;
+        }
+        double stood = seconds(stand.arrivedAt(), now);
+        double limit = Math.max(earliest, stand.plan().dwellSeconds() + OVERTAKING_MAX_HOLD - stood);
+        for (double wait = earliest; wait <= limit; wait += 1) {
+            boolean clear = true;
+            for (List<Visit> other : ahead) {
+                if (!keepsClear(route, wait, other)) {
+                    clear = false;
+                    break;
+                }
+            }
+            if (clear) {
+                return wait;
+            }
+        }
+        return limit;
+    }
+
+    /**
+     * Whether a train leaving in {@code wait} seconds along {@code route} keeps clear of a train
+     * whose visits are {@code other}: it reaches each station only after the other has left it
+     * where it would run through behind the other on the same track. Getting somewhere first, or
+     * running past the other while it stands on another track, settles it.
+     */
+    static boolean keepsClear(List<Visit> route, double wait, List<Visit> other) {
+        for (Visit mine : route) {
+            Visit theirs = null;
+            for (Visit visit : other) {
+                if (visit.stationId().equals(mine.stationId())) {
+                    theirs = visit;
+                    break;
+                }
+            }
+            if (theirs == null) {
+                continue;
+            }
+            double reach = wait + mine.arrive();
+            if (reach < theirs.arrive() - 0.5) {
+                return true;
+            }
+            if (!theirs.stops() || mine.stops()) {
+                continue;
+            }
+            boolean otherTrack = mine.platformId() != null && theirs.platformId() != null
+                    && !mine.platformId().equals(theirs.platformId());
+            if (otherTrack) {
+                if (reach <= theirs.leave()) {
+                    return true;
+                }
+                continue;
+            }
+            if (reach < theirs.leave() + OVERTAKING_MARGIN_SECONDS) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether the other train passes at least two stations of the route in the same order: it runs
+     * the same way. With one station in common the direction is unknown and the train is left out.
+     */
+    static boolean sameWay(List<Visit> route, List<Visit> other) {
+        int previous = -1;
+        int common = 0;
+        for (Visit mine : route) {
+            int at = -1;
+            for (int index = 0; index < other.size(); index++) {
+                if (other.get(index).stationId().equals(mine.stationId())) {
+                    at = index;
+                    break;
+                }
+            }
+            if (at < 0) {
+                continue;
+            }
+            if (at < previous) {
+                return false;
+            }
+            previous = at;
+            common++;
+        }
+        return common >= 2;
     }
 
     // ---------------------------------------------------------------- stop or pass
@@ -505,6 +686,12 @@ public final class StationControl {
             OptionalDouble even = evenHold(trainId, stand, mine, journeys, now, lookahead);
             if (even.isPresent() && even.getAsDouble() > 0.5) {
                 return Optional.of("even spacing: " + Math.round(even.getAsDouble()) + " s more so the trains spread out");
+            }
+        }
+        if (stand != null && plan.overtaking() && mine != null) {
+            double wait = overtakingHold(trainId, stand, mine, journeys, 0, now, lookahead);
+            if (wait > 0.5) {
+                return Optional.of("overtaking: " + Math.round(wait) + " s more so it does not run up behind the train ahead");
             }
         }
         return Optional.empty();

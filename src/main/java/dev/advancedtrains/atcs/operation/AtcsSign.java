@@ -24,7 +24,9 @@ import java.util.Locale;
  *
  * A stop sign marks a platform without binding it in network.yml (line 3 {@code station} or
  * {@code station:platform}, line 4 an optional platform, default {@code 1}). A service sign assigns
- * passing trains to a service; a clear sign removes the assignment. An indicator sign drives the
+ * passing trains to a service; with a service on line 3 and another on line 4 (each as
+ * {@code line/service}), the trains take them in turn, so every other train runs the second, an
+ * express for example. A clear sign removes the assignment. An indicator sign drives the
  * levers on its block while a train is at, approaching or just past a station ({@link Indicator}).
  * A station sign is a platform that also stops the trains whose service calls there and lets the
  * others run through ({@link StopOptions}); a switch sign sets the junction by service
@@ -51,7 +53,32 @@ public sealed interface AtcsSign {
     record SwitchSign(SwitchRules rules) implements AtcsSign {
     }
 
-    record ServiceSign(ServiceKey service) implements AtcsSign {
+    /**
+     * Assigns passing trains to a service, or to several in turn.
+     *
+     * @param services the services in the order trains take them
+     */
+    record ServiceSign(List<ServiceKey> services) implements AtcsSign {
+        public ServiceSign {
+            services = List.copyOf(services);
+            if (services.isEmpty()) {
+                throw new IllegalArgumentException("A service sign needs a service");
+            }
+        }
+
+        public ServiceSign(ServiceKey service) {
+            this(List.of(service));
+        }
+
+        /** The service, or the first of those taken in turn. */
+        public ServiceKey service() {
+            return services.get(0);
+        }
+
+        /** The service the {@code turn}-th train through the sign takes, counting from 0. */
+        public ServiceKey take(long turn) {
+            return services.get((int) Math.floorMod(turn, (long) services.size()));
+        }
     }
 
     record ClearSign() implements AtcsSign {
@@ -123,6 +150,9 @@ public sealed interface AtcsSign {
             case "service", "assign" -> {
                 if (argument.isEmpty()) {
                     throw new IllegalArgumentException("Line 3 must name the service as line/service, for example 'a/local'");
+                }
+                if (argument.contains("/") && extra.contains("/")) {
+                    yield new ServiceSign(List.of(ServiceKey.parse(argument), ServiceKey.parse(extra)));
                 }
                 ServiceKey key = argument.contains("/") || extra.isEmpty()
                         ? ServiceKey.parse(argument)

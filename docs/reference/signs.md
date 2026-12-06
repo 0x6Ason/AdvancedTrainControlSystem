@@ -9,7 +9,7 @@ Every ATCS sign is a TrainCarts sign. Line 1 is `[+train]` (always on) or `[trai
 | `atcs stop` (`platform`) | `station` or `station:platform` | platform (default `1`) | marks a platform without binding a sign in network.yml; only watches |
 | `atcs station` (`halt`) | `station` or `station:platform` | options, see below | a platform that stops the trains whose service calls there and lets the others run through |
 | `atcs switch` (`switcher`, `junction`) | a rule | a rule (more on signs below) | sets the junction it sits on per train, by service, line or next station |
-| `atcs service` (`assign`) | `line/service` |  | assigns passing trains to the service |
+| `atcs service` (`assign`) | `line/service` | another `line/service`, or nothing | assigns passing trains to the service; with two, the trains take them in turn (every other train an express) |
 | `atcs clear` (`unassign`) |  |  | removes the assignment of passing trains |
 | `atcs indicator` (`lamp`) | `station` or `station:platform`, or `block <id>` | mode and filter, see below | drives the levers on its block while trains are at, approaching or past the station, or inside a block |
 | `atcs block` (`signal`) | the block's id | `enter` or `exit` | one train at a time between the entry and exit signs; a train reaching the entry while another is inside waits there |
@@ -17,7 +17,7 @@ Every ATCS sign is a TrainCarts sign. Line 1 is `[+train]` (always on) or `[trai
 
 ## Station sign options (line 4)
 
-Any order, every part optional. In the plugin's words: use a dwell time (10s), a direction (continue, reverse, left, right), 'route', an offset (2.5m), a launch distance (30b), a launch speed (0.4v), 'gap <seconds>', 'block', 'even' or 'at :00 :30' (or 'at /15') for departures at fixed minutes.
+Any order, every part optional. In the plugin's words: use a dwell time (10s), a direction (continue, reverse, left, right), 'route', an offset (2.5m), a launch distance (30b), a launch speed (0.4v), 'gap <seconds>', 'block', 'even', 'overtake' or 'at :00 :30' (or 'at /15') for departures at fixed minutes.
 
 | Option | Meaning |
 |---|---|
@@ -30,6 +30,7 @@ Any order, every part optional. In the plugin's words: use a dwell time (10s), a
 | `gap 60s` | headway: do not leave until 60 s after the last train of the same line left this platform; `gap 0` switches a configured headway off |
 | `block` / `noblock` | wait until the train that left before has reached its next station, or never |
 | `even` / `noeven` | hold a train that is catching up the one in front so the service's trains spread out, at most `control.even-max-hold-seconds` |
+| `overtake` / `noovertake` | hold a faster train (an express) until it will not run up behind a train of its line it cannot pass: it waits until it will either overtake that train where they use different tracks (its service runs through there as `~station:track` on another track) or reach every station after the other has left it; at most 90 s past the dwell |
 | `at :00 :30`, `at /15` | leave at these minutes past the hour, or every 15 minutes, by the server's clock |
 
 Which trains stop: the service calls at the station, stop; the service runs through (`~station`) or does not list it, pass; no service, `control.unknown-trains`; the service does not list the station, `control.off-route-trains`.
