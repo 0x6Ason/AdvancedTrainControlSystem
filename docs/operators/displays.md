@@ -36,6 +36,11 @@ blocks.
 It lists the soonest trains, but no more than two of one service while another service has a
 train waiting; rows still free go to the next trains.
 
+An express is marked as in New York: its bullet is a diamond, a local's a disc. A service counts
+as an express when it runs through a station that another service of its line calls at between
+two of its stops; boards say EXPRESS in the remarks when there is nothing else to say, and signs
+over a platform both stop at show both bullets.
+
 A board five frames wide and five frames high or more is a station's great board, the kind that
 hangs in the hall of a terminal: under each destination a line of smaller flaps lists the stations
 the train calls at on the way, as many whole names as fit. Where every platform the board covers

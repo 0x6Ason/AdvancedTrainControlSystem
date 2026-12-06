@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- Locals and expresses are told apart on every display, as in New York: an express (a service
+  that runs through a station another service of its line calls at between two of its stops)
+  gets a diamond bullet, a local a disc. Departure boards draw the express's line flap as a
+  diamond and say EXPRESS in the remarks when there is nothing else to say; countdown clocks,
+  roadmaps, platform signs and the lines panel use the diamond, and a platform both stop at shows
+  both bullets.
+
 ## 0.2.14 (2026-12-06)
 
 ### Added

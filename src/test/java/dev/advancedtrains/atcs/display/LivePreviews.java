@@ -54,6 +54,7 @@ public final class LivePreviews {
         // The great departure board of the station with the most platforms, with made-up trains every 35 s.
         Station hub = network.stations().values().stream().max(java.util.Comparator.comparingInt(st -> st.platforms().size())).orElseThrow();
         List<SplitFlapRenderer.Row> board = new ArrayList<>();
+        List<WayfindingRenderer.Countdown> clock = new ArrayList<>();
         String[] tracks = {"14", "15", null};
         int train = 0;
         for (int round = 0; round < 7 && board.size() < 7; round++) {
@@ -62,10 +63,14 @@ public final class LivePreviews {
                     if (!service.stop(index).stationId().equals(hub.id()) || !service.stop(index).stops()) continue;
                     Line line = network.line(service.key().lineId()).orElseThrow();
                     double eta = train * 35.0;
-                    board.add(DisplayService.row(new dev.advancedtrains.atcs.operation.Departures.Departure("t" + train, service, index,
-                            tracks[train % 3], java.util.OptionalDouble.of(eta), train == 0
+                    dev.advancedtrains.atcs.operation.Departures.Departure departure = new dev.advancedtrains.atcs.operation.Departures.Departure(
+                            "t" + train, service, index, tracks[train % 3], java.util.OptionalDouble.of(eta), train == 0
                             ? dev.advancedtrains.atcs.operation.Departures.Status.BOARDING
-                            : dev.advancedtrains.atcs.operation.Departures.Status.EN_ROUTE), line, network));
+                            : dev.advancedtrains.atcs.operation.Departures.Status.EN_ROUTE);
+                    board.add(DisplayService.row(departure, line, network));
+                    if (clock.size() < 3) {
+                        clock.add(DisplayService.countdown(departure, line, network));
+                    }
                     train++;
                 }
             }
@@ -76,6 +81,20 @@ public final class LivePreviews {
             write(out, "board-" + size[0] + "x" + size[1], SplitFlapRenderer.board(new SplitFlapRenderer.Cache(),
                     SplitFlapRenderer.scene(hub.name(), null, title, 5, w, h), "14:05", board, "No departures").toImage());
         }
+        write(out, "countdown-4x1", WayfindingRenderer.countdown(clock, "No trains", 512, 128));
+        write(out, "countdown-4x2", WayfindingRenderer.countdown(clock, "No trains", 512, 256));
+        // The platform sign and lines panel of every station with a train calling at a platform named "2".
+        for (Station station : network.stations().values()) {
+            if (station.platform("2").isEmpty()) continue;
+            write(out, "platform-" + station.id() + "-5x1", WayfindingSigns.draw(sign(station.id(), List.of("2"), "platform", "arrow-up"), network, station, 640, 128));
+        }
+        network.station(hub.id()).ifPresent(station -> {
+            try {
+                write(out, "lines-" + station.id() + "-7x3", WayfindingSigns.draw(sign(station.id(), List.of(), "lines", null), network, station, 896, 384));
+            } catch (Exception exception) {
+                throw new IllegalStateException(exception);
+            }
+        });
         // Signs as the network makes them at a subway station (platforms known only by their numbers).
         if (here != null) {
             Station station = network.station(here).orElseThrow();

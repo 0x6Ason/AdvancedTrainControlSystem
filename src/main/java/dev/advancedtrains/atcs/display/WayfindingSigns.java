@@ -109,7 +109,7 @@ public final class WayfindingSigns {
             service.destinationFrom(index).filter(stop -> !stop.stationId().equals(station.id()))
                     .ifPresent(stop -> destinations.add(network.stationName(stop.stationId())));
         }
-        List<WayfindingRenderer.Mark> marks = marks(network, lineIds);
+        List<WayfindingRenderer.Mark> marks = callingMarks(network, station.id(), platforms, null);
         // A sign over the stairs to two tracks, only one of them in use, names that one: "Tracks 13
         // & 14" under "to 1st Street St." would send riders for an empty track.
         List<String> named = used.isEmpty() ? platforms : platforms.stream().filter(used::contains).toList();
@@ -240,7 +240,7 @@ public final class WayfindingSigns {
             service.destinationFrom(index).filter(stop -> !stop.stationId().equals(station.id()))
                     .ifPresent(stop -> destinations.add(network.stationName(stop.stationId())));
         }
-        List<WayfindingRenderer.Mark> marks = marks(network, lineIds);
+        List<WayfindingRenderer.Mark> marks = callingMarks(network, station.id(), List.of(platform), null);
         String name = label(network, station, List.of(platform), lineIds);
         if (narrow) {
             // A pylon has room for one thing each way: the track's number, or a subway platform's bullet.
@@ -275,7 +275,7 @@ public final class WayfindingSigns {
                         .ifPresent(next -> destinations.add("to " + network.stationName(next.stationId())));
             }
             String text = destinations.isEmpty() ? line.name() : "to " + joinAnd(destinations.stream().map(d -> d.substring(3)).toList());
-            rows.add(new WayfindingRenderer.Row(List.of(mark(line)), text,
+            rows.add(new WayfindingRenderer.Row(callingMarks(network, station.id(), List.of(), line.id()), text,
                     platformIds.isEmpty() ? null : platformNames(station, new ArrayList<>(platformIds)), false));
         }
         List<Transfer> transfers = network.transfersAt(station.id());
@@ -283,10 +283,7 @@ public final class WayfindingSigns {
             rows.add(WayfindingRenderer.Row.heading("Transfer"));
             for (Transfer transfer : transfers) {
                 String other = transfer.other(station.id());
-                List<WayfindingRenderer.Mark> marks = new ArrayList<>();
-                for (Line line : network.linesCallingAt(other)) {
-                    marks.add(mark(line));
-                }
+                List<WayfindingRenderer.Mark> marks = callingMarks(network, other, List.of(), null);
                 String note = transfer.walk() == null ? null
                         : Math.max(1, (int) Math.ceil(transfer.walk() / 60.0)) + " min walk" + (transfer.outside() ? ", outside" : "");
                 rows.add(new WayfindingRenderer.Row(marks, network.stationName(other), note, false));
@@ -338,6 +335,37 @@ public final class WayfindingSigns {
 
     private static WayfindingRenderer.Mark mark(Line line) {
         return new WayfindingRenderer.Mark(line.shortName(), line.color());
+    }
+
+    /**
+     * The bullets of the lines whose trains call at these platforms of the station (any platform
+     * when none are given; one line only when {@code lineId} is given): a disc where its locals
+     * stop, a diamond where its expresses do, both where both do, as on New York's signs.
+     */
+    static List<WayfindingRenderer.Mark> callingMarks(Network network, String stationId, List<String> platforms,
+                                                      @Nullable String lineId) {
+        java.util.Map<String, boolean[]> kinds = new java.util.HashMap<>();
+        for (Service service : network.services()) {
+            if (lineId != null && !service.key().lineId().equals(lineId) || callingIndex(service, stationId, platforms) < 0) {
+                continue;
+            }
+            boolean express = dev.advancedtrains.atcs.network.ServicePatterns.express(network, service.key());
+            kinds.computeIfAbsent(service.key().lineId(), ignored -> new boolean[2])[express ? 1 : 0] = true;
+        }
+        List<WayfindingRenderer.Mark> marks = new ArrayList<>();
+        for (Line line : network.lines().values()) {
+            boolean[] kind = kinds.get(line.id());
+            if (kind == null) {
+                continue;
+            }
+            if (kind[0]) {
+                marks.add(mark(line));
+            }
+            if (kind[1]) {
+                marks.add(new WayfindingRenderer.Mark(line.shortName(), line.color(), true));
+            }
+        }
+        return marks;
     }
 
     /** Words a sign's note may hold, for the command's help. */

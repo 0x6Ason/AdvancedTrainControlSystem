@@ -700,7 +700,8 @@ public final class DisplayService {
                 due = (departure.approximate() ? "~" : "") + (int) Math.max(1, Math.ceil(seconds / 60)) + " min";
             }
         }
-        return new WayfindingRenderer.Countdown(new WayfindingRenderer.Mark(line.shortName(), line.color()), destination, due, alert);
+        boolean express = dev.advancedtrains.atcs.network.ServicePatterns.express(network, departure.service().key());
+        return new WayfindingRenderer.Countdown(new WayfindingRenderer.Mark(line.shortName(), line.color(), express), destination, due, alert);
     }
 
     static SplitFlapRenderer.Row row(Departures.Departure departure, Line line, Network network) {
@@ -728,8 +729,12 @@ public final class DisplayService {
                     : seconds <= BoardRenderer.ARRIVING_SECONDS && !departure.approximate() ? SplitFlapRenderer.Remark.ARRIVING
                     : SplitFlapRenderer.Remark.NONE;
         }
+        boolean express = dev.advancedtrains.atcs.network.ServicePatterns.express(network, departure.service().key());
+        if (express && remark == SplitFlapRenderer.Remark.NONE) {
+            remark = SplitFlapRenderer.Remark.EXPRESS;
+        }
         return new SplitFlapRenderer.Row(due, line.shortName(), line.color(), destination, departure.platformId(), remark, null,
-                SplitFlapRenderer.via(callingPoints(departure, network)));
+                SplitFlapRenderer.via(callingPoints(departure, network)), express);
     }
 
     private void refreshHologram(Display display, Network network, Messages messages, DepartureSource departures) {

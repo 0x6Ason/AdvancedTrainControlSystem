@@ -31,7 +31,9 @@ import java.util.Map;
 public final class SplitFlapRenderer {
     /** What the remark column says, in its colour. */
     public enum Remark {
-        NONE(""), BOARDING("BOARDING"), ARRIVING("ARRIVING"), DELAYED("DELAYED"), SUSPENDED("SUSPENDED");
+        NONE(""), BOARDING("BOARDING"), ARRIVING("ARRIVING"), DELAYED("DELAYED"), SUSPENDED("SUSPENDED"),
+        /** An express with nothing else to say: the remark column names it. */
+        EXPRESS("EXPRESS");
 
         private final String text;
 
@@ -54,16 +56,22 @@ public final class SplitFlapRenderer {
      * @param turning     while the flaps turn, what the remark column shows (no colour yet)
      * @param via         the stations it calls at before its destination, two spaces between names
      *                    (see {@link #via}); empty for none. Only the great boards show them.
+     * @param express     an express: its line flap carries a diamond, as New York's bullets do
      */
     public record Row(String due, String line, int lineColor, String destination, @Nullable String platform, Remark remark,
-                      @Nullable String turning, String via) {
+                      @Nullable String turning, String via, boolean express) {
         public Row(String due, String line, int lineColor, String destination, @Nullable String platform, Remark remark) {
-            this(due, line, lineColor, destination, platform, remark, null, "");
+            this(due, line, lineColor, destination, platform, remark, null, "", false);
         }
 
         public Row(String due, String line, int lineColor, String destination, @Nullable String platform, Remark remark,
                    @Nullable String turning) {
-            this(due, line, lineColor, destination, platform, remark, turning, "");
+            this(due, line, lineColor, destination, platform, remark, turning, "", false);
+        }
+
+        public Row(String due, String line, int lineColor, String destination, @Nullable String platform, Remark remark,
+                   @Nullable String turning, String via) {
+            this(due, line, lineColor, destination, platform, remark, turning, via, false);
         }
     }
 
@@ -242,8 +250,11 @@ public final class SplitFlapRenderer {
         }
     }
 
-    /** A flap as drawn: its size, character, ink and the colours of its two halves. */
-    record FlapKey(int width, int height, String text, boolean badge, int ink, int top, int bottom) {
+    /** A flap as drawn: its size, character, ink and the colours of its two halves; a line colour for an express diamond, else 0. */
+    record FlapKey(int width, int height, String text, boolean badge, int ink, int top, int bottom, int diamond) {
+        FlapKey(int width, int height, String text, boolean badge, int ink, int top, int bottom) {
+            this(width, height, text, badge, ink, top, bottom, 0);
+        }
     }
 
     /**
@@ -373,11 +384,11 @@ public final class SplitFlapRenderer {
             case BOARDING -> GREEN;
             case ARRIVING -> AMBER;
             case DELAYED, SUSPENDED -> RED;
-            case NONE -> LETTER;
+            case NONE, EXPRESS -> LETTER;
         };
         String due = layout.dueCells() < 6 ? row.due().replace(" MIN", "M").replace("MIN", "M") : row.due();
         cells(cache, board, layout, layout.x(0), y, layout.dueCells(), due, true, layout.remarkCells() > 0 ? LETTER : remarkColour);
-        lineFlap(cache, board, layout, row.line(), row.lineColor(), layout.x(1), y);
+        lineFlap(cache, board, layout, row.line(), row.lineColor(), row.express(), layout.x(1), y);
         cells(cache, board, layout, layout.x(2), y, layout.destinationCells(), flapText(row.destination()), false, LETTER);
         if (layout.platformCells() > 0) {
             cells(cache, board, layout, layout.x(3), y, layout.platformCells(), row.platform() == null ? "" : row.platform(), true, LETTER);
@@ -417,7 +428,7 @@ public final class SplitFlapRenderer {
 
     private static void blankRow(Cache cache, MapPixels board, Layout layout, int y, String message) {
         cells(cache, board, layout, layout.x(0), y, layout.dueCells(), "", false, LETTER);
-        lineFlap(cache, board, layout, "", 0, layout.x(1), y);
+        lineFlap(cache, board, layout, "", 0, false, layout.x(1), y);
         cells(cache, board, layout, layout.x(2), y, layout.destinationCells(), message, false, MUTED);
         if (layout.platformCells() > 0) {
             cells(cache, board, layout, layout.x(3), y, layout.platformCells(), "", false, LETTER);
@@ -442,11 +453,17 @@ public final class SplitFlapRenderer {
         }
     }
 
-    /** The line badge on one wide flap in the line's colour, like an airline's logo flap. */
-    private static void lineFlap(Cache cache, MapPixels board, Layout layout, String badge, int rgb, int x, int y) {
+    /**
+     * The line badge on one wide flap in the line's colour, like an airline's logo flap; an express's
+     * is a dark flap with the badge on a diamond in the line's colour.
+     */
+    private static void lineFlap(Cache cache, MapPixels board, Layout layout, String badge, int rgb, boolean express, int x, int y) {
         int width = layout.lineCells() * (layout.cell() + layout.gap()) - layout.gap();
         FlapKey key = badge.isEmpty()
                 ? new FlapKey(width, layout.flapHeight(), "", false, 0, FLAP_TOP.getRGB(), FLAP_BOTTOM.getRGB())
+                : express
+                ? new FlapKey(width, layout.flapHeight(), badge, true, Draw.on(rgb).getRGB(), FLAP_TOP.getRGB(), FLAP_BOTTOM.getRGB(),
+                0xFF000000 | rgb)
                 : new FlapKey(width, layout.flapHeight(), badge, true, Draw.on(rgb).getRGB(), 0xFF000000 | rgb,
                 Draw.darker(new Color(rgb), 0.86).getRGB());
         board.blit(cache.flap(key), x, y);
@@ -457,6 +474,10 @@ public final class SplitFlapRenderer {
         BufferedImage image = Draw.canvas(key.width(), key.height(), HOUSING);
         Graphics2D g = Draw.graphics(image);
         try {
+            if (key.diamond() != 0) {
+                diamondFlap(g, key);
+                return MapPixels.of(image);
+            }
             Font font = null;
             if (!key.text().isEmpty()) {
                 font = key.badge()
@@ -469,6 +490,27 @@ public final class SplitFlapRenderer {
         } finally {
             g.dispose();
         }
+    }
+
+    /** An express's line flap: the dark halves, a diamond in the line colour with the badge, the split across. */
+    private static void diamondFlap(Graphics2D g, FlapKey key) {
+        flap(g, 0, 0, key.width(), key.height(), "", null, Color.WHITE, new Color(key.top(), true), new Color(key.bottom(), true));
+        double size = Math.min(key.width(), key.height()) * 1.04;
+        double cx = key.width() / 2.0;
+        double cy = key.height() / 2.0;
+        java.awt.geom.Path2D.Double shape = new java.awt.geom.Path2D.Double();
+        shape.moveTo(cx, cy - size / 2);
+        shape.lineTo(cx + size / 2, cy);
+        shape.lineTo(cx, cy + size / 2);
+        shape.lineTo(cx - size / 2, cy);
+        shape.closePath();
+        g.setColor(new Color(key.diamond(), true));
+        g.fill(shape);
+        Font font = Draw.of(Fonts.BOLD, Draw.fit(g, Fonts.BOLD, key.text(), size * 0.56, size * 0.6));
+        Draw.inkCentred(g, key.text(), cx, cy, font, new Color(key.ink(), true));
+        double half = Math.round(key.height() / 2.0);
+        g.setColor(SPLIT);
+        g.fill(new Rectangle2D.Double(0, half - 0.5, key.width(), Math.max(1, key.height() * 0.05)));
     }
 
     private static Font flapFont(Graphics2D g, double flapHeight) {
@@ -550,7 +592,8 @@ public final class SplitFlapRenderer {
             boolean lineTurned = a == null || step >= 2;
             Remark remark = remarkText.strip().equals(b.remark().text()) ? b.remark() : Remark.NONE;
             rows.add(new Row(due, lineTurned ? b.line() : a.line(), lineTurned ? b.lineColor() : a.lineColor(),
-                    destination, platform, remark, remark == Remark.NONE ? remarkText : null, via));
+                    destination, platform, remark, remark == Remark.NONE ? remarkText : null, via,
+                    lineTurned ? b.express() : a.express()));
         }
         return rows;
     }

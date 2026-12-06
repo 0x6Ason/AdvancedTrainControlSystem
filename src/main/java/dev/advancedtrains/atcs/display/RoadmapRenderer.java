@@ -55,7 +55,11 @@ public final class RoadmapRenderer {
 
     /** What the diagram shows, worked out from the network before anything is drawn. */
     record Plan(String badge, int color, String lineName, String serviceName, String toward, boolean loop,
-                List<Mark> marks, @Nullable String loopsBackTo) {
+                List<Mark> marks, @Nullable String loopsBackTo, boolean express) {
+        Plan(String badge, int color, String lineName, String serviceName, String toward, boolean loop,
+             List<Mark> marks, @Nullable String loopsBackTo) {
+            this(badge, color, lineName, serviceName, toward, loop, marks, loopsBackTo, false);
+        }
     }
 
     static final Color PAPER = Color.WHITE;
@@ -98,7 +102,8 @@ public final class RoadmapRenderer {
         }
         String toward = loop ? service.name() : n == 0 ? service.name() : network.stationName(stops.get(n - 1).stationId());
         String back = loop && !marks.isEmpty() ? marks.get(0).name() : null;
-        return new Plan(line.shortName(), line.color(), line.name(), service.name(), toward, loop, marks, back);
+        return new Plan(line.shortName(), line.color(), line.name(), service.name(), toward, loop, marks, back,
+                dev.advancedtrains.atcs.network.ServicePatterns.express(network, service.key()));
     }
 
     public static BufferedImage draw(Network network, Service service, @Nullable String hereStationId, Flow flow, int width, int height) {
@@ -149,7 +154,7 @@ public final class RoadmapRenderer {
             Draw.arrow(g, end, middle, arrowLength, h * 0.46, false, Color.WHITE);
             end -= arrowLength + pad * 0.8;
         }
-        x += Draw.bullet(g, plan.badge(), plan.color(), x, middle, d) + pad * 0.8;
+        x += Draw.bullet(g, plan.badge(), plan.color(), x, middle, d, plan.express()) + pad * 0.8;
         double room = end - x;
         String to = plan.loop() ? "" : "to ";
         Font small = Draw.of(Fonts.SEMIBOLD, h * 0.3);
@@ -176,7 +181,7 @@ public final class RoadmapRenderer {
         double inner = width - 2 * pad;
         double d = Draw.clamp(height * 0.24, 16, 40);
         double top = pad + d / 2;
-        double after = x + pad + Draw.bullet(g, plan.badge(), plan.color(), x + pad, top, d) + d * 0.3;
+        double after = x + pad + Draw.bullet(g, plan.badge(), plan.color(), x + pad, top, d, plan.express()) + d * 0.3;
         double arrowLength = d * 0.85;
         double arrowRight = x + width - pad;
         Draw.arrow(g, left ? arrowRight - arrowLength : arrowRight, top, arrowLength, d * 0.6, left, Color.WHITE);

@@ -46,8 +46,11 @@ public final class WayfindingRenderer {
         }
     }
 
-    /** A route bullet: the badge text and the line colour. */
-    public record Mark(String badge, int color) {
+    /** A route bullet: the badge text and the line colour; a diamond for an express. */
+    public record Mark(String badge, int color, boolean express) {
+        public Mark(String badge, int color) {
+            this(badge, color, false);
+        }
     }
 
     /** A panel row: bullets, the main text, a note on the right; a heading row is a section title. */
@@ -529,7 +532,8 @@ public final class WayfindingRenderer {
                     g.setColor(new Color(0x3A3A3A));
                     g.fill(new Rectangle2D.Double(pad, rowTop - 1, width - 2 * pad, 2));
                 }
-                double x = pad + Draw.bullet(g, train.mark().badge(), train.mark().color(), pad, middle, rowHeight * 0.68) + pad * 0.7;
+                double x = pad + Draw.bullet(g, train.mark().badge(), train.mark().color(), pad, middle, rowHeight * 0.68,
+                        train.mark().express()) + pad * 0.7;
                 Font dueFont = Draw.of(Fonts.DISPLAY, sizeForCap(g, Fonts.DISPLAY, rowHeight * 0.34));
                 double dueWidth = Draw.width(g, dueFont, train.due());
                 Draw.textMiddle(g, train.due(), width - pad - dueWidth, middle, dueFont, train.alert() ? ALERT : Color.WHITE);
@@ -591,7 +595,7 @@ public final class WayfindingRenderer {
 
     private static void bulletRow(Graphics2D g, List<Mark> marks, double x, double middle, double d, double gap) {
         for (Mark mark : marks) {
-            x += Draw.bullet(g, mark.badge(), mark.color(), x, middle, d) + gap;
+            x += Draw.bullet(g, mark.badge(), mark.color(), x, middle, d, mark.express()) + gap;
         }
     }
 

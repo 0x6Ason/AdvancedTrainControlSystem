@@ -222,6 +222,31 @@ final class Draw {
         return width;
     }
 
+    /**
+     * A route bullet, or with {@code diamond} an express bullet: the badge on a diamond in the line
+     * colour, as New York marks its expresses. The diamond is as wide as the disc would be.
+     */
+    static double bullet(Graphics2D g, String text, int rgb, double x, double centreY, double diameter, boolean diamond) {
+        if (!diamond || text.length() > 2) {
+            return bullet(g, text, rgb, x, centreY, diameter);
+        }
+        double d = Math.max(4, Math.round(diameter));
+        double left = Math.round(x);
+        double top = Math.round(centreY - d / 2);
+        java.awt.geom.Path2D.Double shape = new java.awt.geom.Path2D.Double();
+        shape.moveTo(left + d / 2, top);
+        shape.lineTo(left + d, top + d / 2);
+        shape.lineTo(left + d / 2, top + d);
+        shape.lineTo(left, top + d / 2);
+        shape.closePath();
+        g.setColor(new Color(rgb));
+        g.fill(shape);
+        Font font = of(Fonts.BOLD, d * (text.length() <= 1 ? 0.46 : 0.34));
+        double fitted = fit(g, font, text, d * 0.5, font.getSize2D());
+        inkCentred(g, text, left + d / 2, top + d / 2, of(Fonts.BOLD, fitted), on(rgb));
+        return d;
+    }
+
     static double bulletWidth(Graphics2D g, String text, double diameter) {
         if (text.length() <= 2) {
             return diameter;
