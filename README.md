@@ -154,7 +154,9 @@ Train lines differ in two ways, as a mainline does from a subway:
   `control.dwell-seconds` (10), where the station sign gives no time of its own.
 - A stop may name several tracks, `gc:11-18` or `gc:11/12/14`, and each train is given one as it
   sets off for the station: the first that is free (no train standing there, none given it or sent
-  there), else the first no other train is coming to. The train keeps it until it has called there.
+  there), else the one the fewest other trains stand at or are coming to, taking turns when that is
+  a tie, so trains running close together use the tracks alternately. The train keeps it until it
+  has called there.
   Its TrainCarts destination becomes that track (with `control.set-destinations`, so TrainCarts'
   `switcher` signs find the way), switch signs can send it by track (`left gc:13`), and boards show
   the track as soon as it is given. A subway's stop can name several tracks too (a terminus filling

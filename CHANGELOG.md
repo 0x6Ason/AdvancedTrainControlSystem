@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- Where a stop names several tracks and none is free, a train is given the one the fewest other
+  trains stand at or are coming to (taking turns on a tie) instead of always the first. Trains
+  running close together towards a terminus used to be sent to its first track every other time,
+  close behind the train before, while the other track stood empty.
+
 ## 0.2.7 (2026-12-05)
 
 ### Added

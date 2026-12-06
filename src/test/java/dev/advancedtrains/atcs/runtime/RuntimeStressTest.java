@@ -747,6 +747,35 @@ class RuntimeStressTest {
     }
 
     /**
+     * Trains running close together towards a terminus are each given a track long before they
+     * get there, so mostly none is free. They then take its tracks in turn: always taking the
+     * first would send every other train to the same track, close behind the one before.
+     */
+    @Test
+    void withNoFreeTrackTrainsTakeTheTracksInTurn() throws Exception {
+        ServiceKey key = ServiceKey.parse("r/in");
+        Network base = network(4, service("r/in", "s1:1", "s2:1", "s3:1-2", "s4:1"));
+        start(base.toBuilder().line(base.line("r").orElseThrow().withKind(dev.advancedtrains.atcs.network.Line.Kind.TRAIN)).build());
+        route(key, 0, point(100, 4), point(200, 4));
+        route(key, 1, point(200, 4), point(300, 4));
+        route(key, 2, point(300, 4), point(400, 4));
+        Service in = network.service(key).orElseThrow();
+        List<String> given = new ArrayList<>();
+        for (int n = 1; n <= 5; n++) {
+            FakeTrain train = new FakeTrain("T" + n, in, 200, 4);
+            trains.add(train);
+            runtime.assign(train, key);
+            clock.set(T0.plusSeconds(35L * n));
+            arrive(train, 1, "");
+            clock.set(T0.plusSeconds(35L * n + 22));
+            depart(train);
+            given.add(runtime.givenTrack(train.name(), "s3"));
+        }
+        assertTrue(List.of("1", "2", "1", "2", "1").equals(given), "none reaches s3 meanwhile, so they alternate: " + given);
+        runtime.stop();
+    }
+
+    /**
      * A short turn finds the service that runs back the way the train came, never one running its
      * own way: here the express turning at s3 becomes the southbound local, although the
      * northbound local, listed first, calls at s3 as well.

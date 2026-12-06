@@ -163,6 +163,9 @@ public final class RailwayRuntime {
     private static final Duration RESERVATION = Duration.ofMinutes(3);
     /** The track each train was given at its next station, where that stop names several. */
     private final Map<String, PlatformRef> givenTracks = new HashMap<>();
+    /** When each track was last given (a running count), so tracks with no free one are taken in turn. */
+    private final Map<PlatformRef, Long> lastGiven = new HashMap<>();
+    private long tracksGiven;
     /** Where each loaded train is and how fast it moves, refreshed every second. */
     private record TrainState(String world, double x, double y, double z, double speed, Instant at, @Nullable Instant standingSince) {
     }
@@ -1393,8 +1396,9 @@ public final class RailwayRuntime {
      * The track a train is to use at a stop: the planned platform, or, where the stop names several
      * tracks, the one the train was given. A train is given one the first time this is asked, the
      * first of the stop's tracks that is free (nothing standing there, no other train given it or
-     * sent there), else the first no other train was given, else the first; it keeps it until it
-     * has called there. Null for a stop that names no platform.
+     * sent there), else the one the fewest other trains stand at or were given, and of those the
+     * one given longest ago, so trains bound for a busy terminus take its tracks in turn; it keeps
+     * it until it has called there. Null for a stop that names no platform.
      */
     @Nullable String track(String trainName, Stop stop) {
         if (!stop.hasChoice()) {
@@ -1414,11 +1418,25 @@ public final class RailwayRuntime {
             }
         }
         if (chosen == null) {
+            // Always choosing the first here would send every other train of a busy service to
+            // the same track, close behind the one before.
+            long fewest = Long.MAX_VALUE;
+            long oldest = Long.MAX_VALUE;
             for (String platform : stop.platforms()) {
                 PlatformRef candidate = new PlatformRef(stop.stationId(), platform);
-                if (givenTracks.entrySet().stream().noneMatch(entry -> !entry.getKey().equals(trainName) && entry.getValue().equals(candidate))) {
+                long users = givenTracks.entrySet().stream()
+                        .filter(entry -> !entry.getKey().equals(trainName) && entry.getValue().equals(candidate))
+                        .count()
+                        + tracker.snapshots().stream()
+                        .filter(journey -> !journey.trainId().equals(trainName) && candidate.equals(journey.platform())
+                                && (journey.phase() == JourneyPhase.AT_STOP || journey.phase() == JourneyPhase.PASSING)
+                                && !candidate.equals(givenTracks.get(journey.trainId())))
+                        .count();
+                long lastTime = lastGiven.getOrDefault(candidate, -1L);
+                if (users < fewest || (users == fewest && lastTime < oldest)) {
                     chosen = candidate;
-                    break;
+                    fewest = users;
+                    oldest = lastTime;
                 }
             }
         }
@@ -1426,6 +1444,7 @@ public final class RailwayRuntime {
             chosen = new PlatformRef(stop.stationId(), stop.platformId());
         }
         givenTracks.put(trainName, chosen);
+        lastGiven.put(chosen, ++tracksGiven);
         estimates = null;
         if (debug) {
             logger.info("[debug] " + trainName + " is given " + chosen + " of " + stop.format());
