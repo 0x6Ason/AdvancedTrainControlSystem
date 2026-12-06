@@ -1498,7 +1498,8 @@ public final class RailwayRuntime {
             return;
         }
         Stop stop = service.stop(next);
-        String platform = track(train.name(), stop);
+        // Not yet at any stop of its service: send it towards the planned track without booking one.
+        String platform = journey.lastIndex() < 0 ? stop.platformId() : track(train.name(), stop);
         if (platform == null) {
             platform = times.usualPlatform(service, next).orElse(null);
         }
@@ -1592,7 +1593,9 @@ public final class RailwayRuntime {
     private void giveNextTrack(String trainName, Network network) {
         JourneySnapshot journey = tracker.snapshot(trainName).orElse(null);
         Service service = journey == null || journey.service() == null ? null : network.service(journey.service()).orElse(null);
-        int next = service == null ? -1 : journey.nextCallingIndex(service);
+        // A train not yet seen at any stop of its service, such as one just spawned part way
+        // along, would take the service's first stop for its next one and book a track there.
+        int next = service == null || journey.lastIndex() < 0 ? -1 : journey.nextCallingIndex(service);
         if (next < 0) {
             givenTracks.remove(trainName);
             return;

@@ -776,6 +776,28 @@ class RuntimeStressTest {
     }
 
     /**
+     * A train put on a service part way along, as a spawn sign between two stations does, is not
+     * yet at any stop of it: it must not book a track at the service's first stop, which it will
+     * never reach on this trip.
+     */
+    @Test
+    void aTrainJoiningPartWayAlongBooksNoTrackAtTheFirstStop() throws Exception {
+        ServiceKey key = ServiceKey.parse("r/out");
+        start(network(4, service("r/out", "s3:1-2", "s2:1", "s1:1")));
+        route(key, 0, point(300, 4), point(200, 4));
+        route(key, 1, point(200, 4), point(100, 4));
+        Service out = network.service(key).orElseThrow();
+        FakeTrain joined = new FakeTrain("J1", out, 250, 4);
+        trains.add(joined);
+        clock.set(T0);
+        runtime.assign(joined, key);
+        assertTrue(runtime.givenTrack("J1", "s3") == null, "no track at s3: " + runtime.givenTrack("J1", "s3"));
+        arrive(joined, 1, "");
+        assertTrue(runtime.givenTrack("J1", "s3") == null, "s3 is behind it");
+        runtime.stop();
+    }
+
+    /**
      * A short turn finds the service that runs back the way the train came, never one running its
      * own way: here the express turning at s3 becomes the southbound local, although the
      * northbound local, listed first, calls at s3 as well.
