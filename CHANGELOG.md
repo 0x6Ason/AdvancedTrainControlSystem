@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.2.9 (2026-12-06)
+
+### Fixed
+
+- A train put on a service part way along (a spawn sign between two stations) booked a track at
+  the service's first stop, which it never reaches on that trip, until it reached its first
+  station. That skewed which track the next trains bound there were given.
 
 ## 0.2.8 (2026-12-06)
 
