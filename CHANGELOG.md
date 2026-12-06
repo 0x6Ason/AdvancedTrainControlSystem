@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.12 (2026-12-06)
+
+### Added
+
+- Platform countdown clocks: `/atcs display board <station> [platform...] countdown` draws a
+  departure board as a New York style countdown clock in the sign style, the next trains one
+  under the other with the line's bullet, the destination and "Boarding", "Arriving" or "3 min"
+  ("~3 min" for an estimate partly guessed). It is drawn again only when what it says changes.
 
 ## 0.2.11 (2026-12-06)
 
