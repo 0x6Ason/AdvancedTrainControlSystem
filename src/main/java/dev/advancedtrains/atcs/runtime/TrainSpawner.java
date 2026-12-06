@@ -16,9 +16,21 @@ public interface TrainSpawner {
      * @param train   the new train, or {@code null} when nothing was spawned
      * @param problem why nothing was spawned, in plain words; empty on success
      */
-    record Result(@Nullable TrainHandle train, String problem) {
+    /**
+     * @param busy the spawn failed only because another train stands on the track, which soon moves on
+     */
+    record Result(@Nullable TrainHandle train, String problem, boolean busy) {
+        public Result(@Nullable TrainHandle train, String problem) {
+            this(train, problem, false);
+        }
+
         public static Result failed(String problem) {
             return new Result(null, problem);
+        }
+
+        /** Another train is in the way: worth trying again soon. */
+        public static Result busy(String problem) {
+            return new Result(null, problem, true);
         }
 
         public boolean succeeded() {

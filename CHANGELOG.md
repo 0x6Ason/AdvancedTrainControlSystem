@@ -15,6 +15,8 @@
 
 ### Changed
 
+- A fleet whose spawn track is occupied by another train tries again at the next check instead of
+  waiting a whole interval.
 - A departure board shows at most two trains of one service while a train of another service is
   waiting for a row, so one busy line no longer fills a station's board. Rows left over still go
   to the next trains.

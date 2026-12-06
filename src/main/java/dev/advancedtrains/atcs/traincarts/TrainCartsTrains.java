@@ -259,7 +259,7 @@ public final class TrainCartsTrains implements TrainSource, TrainSpawner {
                     + " of " + at.coordinates() + " for that train");
         }
         if (!locations.getOccupiedLocations().isEmpty()) {
-            return Result.failed("the track at " + at.coordinates() + " is occupied");
+            return Result.busy("the track at " + at.coordinates() + " is occupied");
         }
         MinecartGroup spawned = group.spawn(locations);
         if (spawned == null || spawned.isEmpty()) {

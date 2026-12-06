@@ -637,6 +637,10 @@ public final class RailwayRuntime {
                 spawningForFleet = false;
             }
             if (!result.succeeded()) {
+                if (result.busy()) {
+                    // A train on the spawn track moves on in seconds: try again at the next check, not a whole interval later.
+                    fleets.forget(service.key());
+                }
                 if (!result.problem().equals(lastSpawnProblem.put(service.key(), result.problem()))) {
                     logger.warning("Could not spawn a train for " + service.key() + ": " + result.problem());
                 }

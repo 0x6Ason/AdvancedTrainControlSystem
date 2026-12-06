@@ -44,6 +44,13 @@ class FleetRuntimeTest {
     }
 
     @Test
+    void aSpawnBlockedOnlyByATrainOnTheTrackCountsAsBusy() {
+        assertTrue(TrainSpawner.Result.busy("the track at 0 64 0 is occupied").busy(), "tried again at the next check");
+        assertTrue(!TrainSpawner.Result.failed("there is no rail at 0 64 0").busy(), "waits the whole interval");
+        assertTrue(!new TrainSpawner.Result(null, "x").busy());
+    }
+
+    @Test
     void namesTrainsAfterTheirServiceAndSkipsTakenNames() {
         Line line = network.line("5").orElseThrow().withShortName("5");
         Service service = network.service(CW).orElseThrow();
