@@ -216,6 +216,14 @@ class WayfindingSignsTest {
         assertEquals("to 1st Street St.", WayfindingSigns.side(network, gc, "15", 640, 128).text());
         assertEquals("Track 13", WayfindingSigns.side(network, gc, "13", 640, 128).text(), "an empty track shows only its name");
         assertEquals("Tracks 14 & 15", WayfindingSigns.lines(network, gc).get(0).note());
+        // At the foot of the stairs both tracks are shown, each on its own half: the empty one is named too.
+        assertTrue(WayfindingSigns.split(gc, List.of("14", "13"), 640, 128));
+        assertFalse(WayfindingSigns.split(gc, List.of("14", "13"), 128, 256), "a pylon keeps its own layout");
+        assertFalse(WayfindingSigns.split(gc, List.of("13", "14", "15"), 640, 128));
+        assertTrue(hasColour(WayfindingSigns.platform(network, gc, List.of("14", "13"), WayfindingRenderer.Arrow.UP, 640, 128), GREEN),
+                "the S's bullet on Track 14's half");
+        assertEquals("Tracks 13 & 14", DisplayService.boardHeading(gc, List.of("13", "14")));
+        assertEquals(null, DisplayService.boardHeading(gc, List.of()));
 
         // Riders reaching Grand Central are told where the train goes on to, not that it terminates.
         Line s = network.line("s").orElseThrow();

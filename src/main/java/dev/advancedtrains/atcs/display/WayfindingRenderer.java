@@ -220,6 +220,49 @@ public final class WayfindingRenderer {
     }
 
     /**
+     * Two tracks reached the same way, as at the foot of the stairs to an island: one arrow, then
+     * each track on its own half with a rule between, so a track with no trains is still named and
+     * the line shown belongs plainly to its own track.
+     */
+    public static BufferedImage split(Arrow arrow, Side left, Side right, int width, int height) {
+        BufferedImage image = Draw.canvas(width, height, BLACK);
+        Graphics2D g = Draw.graphics(image);
+        try {
+            double u = Math.min(height, width * 0.9);
+            double top = stripe(g, u, width);
+            double bottom = height - u * 0.09;
+            double pad = Draw.clamp(u * 0.13, 6, 40);
+            double content = bottom - top;
+            double middle = (top + bottom) / 2;
+            double start = 0;
+            double end = width;
+            if (arrow != Arrow.NONE) {
+                double size = content * 0.68;
+                if (arrow.onRight()) {
+                    drawArrow(g, arrow, width - pad - size / 2, middle, size);
+                    end = width - pad - size;
+                } else {
+                    drawArrow(g, arrow, pad + size / 2, middle, size);
+                    start = pad + size;
+                }
+            }
+            int half = (int) Math.round((end - start) / 2);
+            AffineTransform saved = g.getTransform();
+            g.translate(start, 0);
+            strip(g, Arrow.NONE, left.marks(), left.text(), left.note(), pad, top, bottom, half);
+            g.setTransform(saved);
+            g.translate(start + half, 0);
+            strip(g, Arrow.NONE, right.marks(), right.text(), right.note(), pad, top, bottom, (int) Math.round(end - start - half));
+            g.setTransform(saved);
+            g.setColor(new Color(0x5A5A5A));
+            g.fill(new Rectangle2D.Double(start + half - Math.max(1, u * 0.012), top + content * 0.12, Math.max(2, u * 0.024), content * 0.76));
+            return image;
+        } finally {
+            g.dispose();
+        }
+    }
+
+    /**
      * A narrow row (a pylon): a modest arrow on its side and the number as large as fits, or, with no
      * number (a subway platform), the line's bullet.
      */

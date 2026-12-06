@@ -76,8 +76,22 @@ public final class WayfindingSigns {
 
     static BufferedImage platform(Network network, Station station, List<String> platforms, WayfindingRenderer.Arrow arrow,
                                   int width, int height) {
+        if (split(station, platforms, width, height)) {
+            return WayfindingRenderer.split(arrow, side(network, station, platforms.get(0), width, height),
+                    side(network, station, platforms.get(1), width, height), width, height);
+        }
         WayfindingRenderer.Side content = platformContent(network, station, platforms);
         return WayfindingRenderer.direction(arrow, content.marks(), content.text(), content.note(), width, height);
+    }
+
+    /**
+     * Whether a sign to two tracks with names of their own ("Track 13", "Track 14"), long enough,
+     * shows each on its own half, the first on the left as the rider sees them: so the empty track
+     * is still named and the line plainly belongs to its track. Subway platforms, known by their
+     * lines, keep one row.
+     */
+    static boolean split(Station station, List<String> platforms, int width, int height) {
+        return platforms.size() == 2 && platforms.stream().allMatch(id -> named(station, id)) && (double) width / height >= 3.0;
     }
 
     /** What a platform sign shows: the bullets, "to" its destinations (or its name) and the track names under it. */

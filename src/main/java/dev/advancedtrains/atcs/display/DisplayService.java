@@ -458,8 +458,7 @@ public final class DisplayService {
         int width = Math.max(1, display.columns()) * DisplayRenderer.TILE;
         int height = Math.max(1, display.rows()) * DisplayRenderer.TILE;
         String clock = LocalTime.now().withSecond(0).withNano(0).toString();
-        String platforms = display.platforms().isEmpty() ? null
-                : (display.platforms().size() == 1 ? "Platform " : "Platforms ") + String.join(", ", display.platforms());
+        String platforms = boardHeading(station, display.platforms());
         String sceneKey = width + "x" + height + "|" + station.name() + "|" + platforms + "|" + clock.length();
         BoardState state = boards.get(display.id());
         if (state == null || !state.sceneKey.equals(sceneKey)) {
@@ -556,6 +555,17 @@ public final class DisplayService {
     }
 
     /** A departure as the flaps show it: minutes to go, the line, where it goes, the platform, a remark. */
+    /** A board's heading for its platforms: their own names ("Tracks 13 & 14"), else "Platforms 1, 2"; null for all. */
+    static @Nullable String boardHeading(Station station, List<String> platforms) {
+        if (platforms.isEmpty()) {
+            return null;
+        }
+        if (platforms.stream().allMatch(id -> WayfindingSigns.named(station, id))) {
+            return WayfindingSigns.platformNames(station, platforms);
+        }
+        return (platforms.size() == 1 ? "Platform " : "Platforms ") + String.join(", ", platforms);
+    }
+
     static SplitFlapRenderer.Row row(Departures.Departure departure, Line line, Network network) {
         String destination = departure.service().destinationFrom(departure.stopIndex())
                 .map(stop -> network.stationName(stop.stationId())).orElse(departure.service().name());
