@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.11 (2026-12-06)
+
+### Changed
+
+- A sign to two tracks with names of their own, such as the one at the foot of the stairs to an
+  island, shows each track on its own half under one arrow, the first on the left: an empty track
+  is still named, and a line plainly belongs to its track. Subway platforms keep one row.
+- A departure board for named tracks is headed by their names ("Tracks 13 & 14").
 
 ## 0.2.10 (2026-12-06)
 
