@@ -44,6 +44,25 @@ class FleetRuntimeTest {
     }
 
     @Test
+    void aFleetWhoseTripsTurnRoundForEverCountsTheWholeRound() {
+        ServiceKey east = ServiceKey.parse("7/east");
+        ServiceKey west = ServiceKey.parse("7/west");
+        ServiceKey north = ServiceKey.parse("s/north");
+        Network loops = network(3,
+                service("7/east", "s1:2", "s2:2", "s3:2").withContinuesAs(west).withFleet(fleet),
+                service("7/west", "s3:1", "s2:1", "s1:1").withContinuesAs(east),
+                service("s/north", "s1", "s3").withContinuesAs(ServiceKey.parse("s/south")).withFleet(fleet),
+                service("s/south", "s3", "s1"));
+        FleetManager manager = new FleetManager();
+        assertEquals(Set.of(east, west), FleetManager.members(loops, loops.service(east).orElseThrow()));
+        assertEquals(Set.of(north), FleetManager.members(loops, loops.service(north).orElseThrow()),
+                "trips that end elsewhere: only the fleet's own service counts");
+        List<ServiceKey> due = manager.due(loops, Map.of(east, 1, west, 1, ServiceKey.parse("s/south"), 3), T0).stream()
+                .map(Service::key).toList();
+        assertEquals(List.of(north), due, "one train each way is the loop line's two; s/north still has none of its own");
+    }
+
+    @Test
     void aSpawnBlockedOnlyByATrainOnTheTrackCountsAsBusy() {
         assertTrue(TrainSpawner.Result.busy("the track at 0 64 0 is occupied").busy(), "tried again at the next check");
         assertTrue(!TrainSpawner.Result.failed("there is no rail at 0 64 0").busy(), "waits the whole interval");

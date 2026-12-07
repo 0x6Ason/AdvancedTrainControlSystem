@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.2.18 (2026-12-07)
+
+### Fixed
+
+- A fleet whose trips turn round for ever (its service continues as another that continues back
+  as it, such as a line with a loop at each end) counts the trains of the whole round. It counted
+  only those on its own service, so it kept sending trains while half of them ran the other way,
+  and then took them out again at the end of their trips. A fleet whose trains end their trips
+  elsewhere still counts its own service.
+
 ## 0.2.17 (2026-12-07)
 
 ### Fixed

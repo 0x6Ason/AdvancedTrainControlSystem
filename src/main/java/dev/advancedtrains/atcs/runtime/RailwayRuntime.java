@@ -650,7 +650,7 @@ public final class RailwayRuntime {
             TrainHandle train = Objects.requireNonNull(result.train());
             assign(train, service.key());
             logger.info("Spawned " + train.name() + " for " + service.key() + " ("
-                    + (counts.getOrDefault(service.key(), 0) + 1) + " of " + fleet.trains() + ")");
+                    + (FleetManager.count(network, service, counts) + 1) + " of " + fleet.trains() + ")");
         }
     }
 
@@ -669,8 +669,9 @@ public final class RailwayRuntime {
             return false;
         }
         int running = 0;
+        java.util.Set<ServiceKey> counted = FleetManager.members(network, service);
         for (JourneySnapshot journey : tracker.snapshots()) {
-            if (arrived.service().equals(journey.service()) && journey.phase() != JourneyPhase.COMPLETED) {
+            if (journey.service() != null && counted.contains(journey.service()) && journey.phase() != JourneyPhase.COMPLETED) {
                 running++;
             }
         }

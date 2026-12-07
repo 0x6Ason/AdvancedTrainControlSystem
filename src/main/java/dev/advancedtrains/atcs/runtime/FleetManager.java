@@ -7,8 +7,11 @@ import dev.advancedtrains.atcs.network.ServiceKey;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * Decides when a service with a fleet needs another train: when fewer than the configured number
@@ -29,7 +32,7 @@ public final class FleetManager {
             if (service.fleet() == null) {
                 continue;
             }
-            if (trainsInService.getOrDefault(service.key(), 0) >= service.fleet().target(timeOfDay)) {
+            if (count(network, service, trainsInService) >= service.fleet().target(timeOfDay)) {
                 continue;
             }
             Instant last = lastAttempt.get(service.key());
@@ -39,6 +42,31 @@ public final class FleetManager {
             due.add(service);
         }
         return due;
+    }
+
+    /**
+     * The services whose trains a fleet counts: its own, and, where the services it continues as
+     * lead back to it (trips that turn round for ever, such as a line with a loop at each end),
+     * every service of that round. A fleet whose trains end their trips elsewhere counts its own.
+     */
+    public static Set<ServiceKey> members(Network network, Service service) {
+        Set<ServiceKey> round = new LinkedHashSet<>();
+        round.add(service.key());
+        ServiceKey next = service.continuesAs();
+        while (next != null && !round.contains(next)) {
+            round.add(next);
+            next = network.service(next).map(Service::continuesAs).orElse(null);
+        }
+        return Objects.equals(next, service.key()) ? round : Set.of(service.key());
+    }
+
+    /** How many of the counted trains belong to the fleet of {@code service}. */
+    public static int count(Network network, Service service, Map<ServiceKey, Integer> trainsInService) {
+        int total = 0;
+        for (ServiceKey key : members(network, service)) {
+            total += trainsInService.getOrDefault(key, 0);
+        }
+        return total;
     }
 
     /** Whether the service has more trains running than this time of day asks for. */
