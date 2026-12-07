@@ -110,6 +110,12 @@ public final class Departures {
             }
             boolean boarding = journey.phase() == JourneyPhase.AT_STOP && journey.lastIndex() == target
                     && journey.platform() != null && journey.platform().stationId().equals(stationId);
+            if (boarding && listed != service && listed.stop(listedIndex).platformId() != null
+                    && !listed.stop(listedIndex).platforms().contains(journey.platform().platformId())) {
+                // Standing at the end of its trip, it starts the next one from another platform
+                // (round a loop): list it there, not as boarding where it stands.
+                boarding = false;
+            }
             Service finalListed = listed;
             int finalIndex = listedIndex;
             boolean choice = service.stop(target).hasChoice() || listed.stop(listedIndex).hasChoice();

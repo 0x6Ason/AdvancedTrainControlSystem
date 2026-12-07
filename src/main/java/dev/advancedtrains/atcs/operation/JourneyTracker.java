@@ -228,6 +228,7 @@ public final class JourneyTracker {
         journey.offRouteVisit = false;
         journey.segmentStart = null;
         journey.lastIndex = -1;
+        journey.startPending = false;
         journey.skipStations.clear();
         if (journey.isVisiting()) {
             int index = service == null ? -1 : locate(service, journey.platform.stationId(), -1);
@@ -264,7 +265,8 @@ public final class JourneyTracker {
             depart(journey, service, observation.at(), network, events);
             service = service(network, journey.service);
         }
-        if ((journey.phase == JourneyPhase.IN_TRANSIT || journey.phase == JourneyPhase.COMPLETED)
+        if (!journey.startPending
+                && (journey.phase == JourneyPhase.IN_TRANSIT || journey.phase == JourneyPhase.COMPLETED)
                 && stationId.equals(journey.lastDepartedStation)
                 && journey.departedAt != null
                 && Duration.between(journey.departedAt, observation.at()).compareTo(REENTRY_WINDOW) < 0) {
@@ -279,6 +281,7 @@ public final class JourneyTracker {
             return;
         }
 
+        journey.startPending = false;
         journey.platform = observation.platform();
         journey.lastPlatform = observation.platform();
         journey.occupied.clear();
@@ -414,6 +417,14 @@ public final class JourneyTracker {
             journey.phase = JourneyPhase.IDLE;
             return;
         }
+        if (continuation.stop(start).platformId() != null
+                && !continuation.stop(start).platforms().contains(platform.platformId())) {
+            // The next trip starts at another platform of this station, reached by running on (a
+            // loop to the other side): it calls there first, so place it just before that stop.
+            journey.lastIndex = start - 1;
+            journey.startPending = true;
+            return;
+        }
         // No departure announcement here: trains often run into a siding and come back to another
         // platform of the same station before really leaving. The boss bar already shows the next stop.
         journey.lastIndex = start;
@@ -464,6 +475,12 @@ public final class JourneyTracker {
         private JourneyPhase resumePhase = JourneyPhase.AT_STOP;
         /** Set while a visit resumed after an announced departure; the next departure is silent. */
         private boolean resumed;
+        /**
+         * Set when the train left the last stop of a trip whose next service starts at another
+         * platform of the same station (a loop round to the other side): its next entry there is
+         * an arrival, however soon.
+         */
+        private boolean startPending;
         private JourneyPhase phaseAfterDeparture = JourneyPhase.IN_TRANSIT;
         private boolean timedDeparture;
         private @Nullable Instant arrivedAt;

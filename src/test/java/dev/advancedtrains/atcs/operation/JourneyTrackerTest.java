@@ -48,6 +48,11 @@ class JourneyTrackerTest {
                 resolved, network);
     }
 
+    private List<JourneyEvent> leave(String station, String platform, ServiceKey resolved, Network network) {
+        return tracker.observe(StopObservation.leave(TRAIN, new PlatformRef(station, platform),
+                trigger(station, platform), now), resolved, network);
+    }
+
     private void advance(int seconds) {
         now = now.plusSeconds(seconds);
     }
@@ -179,6 +184,59 @@ class JourneyTrackerTest {
         Arrived arrived = only(enter("s2", A, network), Arrived.class);
         assertEquals(B, arrived.service());
         assertEquals(1, arrived.stopIndex());
+    }
+
+    @Test
+    void aTripContinuingFromAnotherPlatformCallsThereRightAfterTheLoop() {
+        // A loop terminal: trains arrive at s3 platform 2, run round a loop and leave from platform 1.
+        Network network = network(3,
+                service("a/north", "s1:2", "s2:2", "s3:2").withContinuesAs(B),
+                service("a/south", "s3:1", "s2:1", "s1:1").withContinuesAs(A));
+        enter("s1", "2", A, network);
+        advance(8);
+        leave("s1", "2", A, network);
+        advance(30);
+        enter("s2", "2", A, network);
+        advance(8);
+        leave("s2", "2", A, network);
+        advance(30);
+        assertTrue(only(enter("s3", "2", A, network), Arrived.class).terminus());
+        advance(8);
+        List<JourneyEvent> turn = leave("s3", "2", A, network);
+        only(turn, TripCompleted.class);
+        assertEquals(B, only(turn, ServiceChanged.class).to());
+        JourneySnapshot looping = tracker.snapshot(TRAIN).orElseThrow();
+        assertEquals(0, looping.nextCallingIndex(network.service(B).orElseThrow()), "next stop: this station's other platform");
+
+        // Round the loop in 5 s, well inside the re-entry window: still an arrival, at the start of the new trip.
+        advance(5);
+        Arrived start = only(enter("s3", "1", A, network), Arrived.class);
+        assertEquals(B, start.service());
+        assertEquals(0, start.stopIndex());
+        assertEquals(new PlatformRef("s3", "1"), start.platform());
+        advance(8);
+        assertEquals(1, only(leave("s3", "1", A, network), Departed.class).nextIndex());
+        advance(30);
+        assertEquals(1, only(enter("s2", "1", A, network), Arrived.class).stopIndex());
+    }
+
+    @Test
+    void boardsListATrainAboutToLoopAtTheNextTripsPlatform() {
+        Network network = network(3,
+                service("a/north", "s1:2", "s2:2", "s3:2").withContinuesAs(B),
+                service("a/south", "s3:1", "s2:1", "s1:1").withContinuesAs(A));
+        enter("s1", "2", A, network);
+        advance(8);
+        leave("s1", "2", A, network);
+        advance(30);
+        enter("s3", "2", A, network);
+        TravelTimes times = new TravelTimes(0.5);
+        List<Departures.Departure> board = Departures.from("s3", platform -> true, tracker.snapshots(), network, times,
+                new EtaCalculator(times, 10), now);
+        assertEquals(1, board.size());
+        assertEquals(B, board.get(0).service().key());
+        assertEquals("1", board.get(0).platformId(), "it leaves from the other platform, not where it stands");
+        assertEquals(Departures.Status.EN_ROUTE, board.get(0).status());
     }
 
     @Test

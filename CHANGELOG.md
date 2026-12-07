@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.2.17 (2026-12-07)
+
+### Fixed
+
+- A loop terminal works: a train whose next trip starts at another platform of the station it
+  ends at (it arrives on one side, runs round a loop and leaves from the other) now stops at that
+  platform. Coming back within 15 s used to count as the same visit, so the train ran through the
+  departure platform. While it stands at the arrival platform, boards list it at the platform it
+  will leave from instead of boarding where it stands.
+
 ## 0.2.16 (2026-12-07)
 
 ### Fixed
