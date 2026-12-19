@@ -311,8 +311,9 @@ final class DisplayCommands {
         int index = 1;
         for (; index < context.size(); index++) {
             String word = context.arg(index).toLowerCase(Locale.ROOT);
-            String platform = Support.id("platform", word);
-            if (station.platforms().containsKey(platform) && mode == null) {
+            // Only a word that could be a platform id is looked up as one: "{7}" starts the sign's words.
+            String platform = word.matches("[a-z0-9_-]{1,32}") ? Support.id("platform", word) : null;
+            if (platform != null && station.platforms().containsKey(platform) && mode == null) {
                 platforms.add(platform);
             } else if (List.of("lines", "exit", "text", "platform", "pair").contains(word) && mode == null) {
                 mode = word;

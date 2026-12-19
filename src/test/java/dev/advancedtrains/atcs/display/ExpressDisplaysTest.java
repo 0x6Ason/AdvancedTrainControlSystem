@@ -61,6 +61,27 @@ class ExpressDisplaysTest {
     }
 
     @Test
+    void twoLoopsRunningOppositeWaysAreNotExpresses() {
+        // Line 5: clockwise and counter-clockwise round the same stations. Each reaches the other's next stop only the
+        // long way round, past stations both call at; neither leaves a station out.
+        Network.Builder builder = Network.builder();
+        for (String id : List.of("a", "b", "c", "d", "e")) {
+            builder.station(Station.of(id, id.toUpperCase()));
+        }
+        Network loops = builder.line(Line.of("5", "Line 5", 0x006400)
+                        .withService(Service.of(ServiceKey.parse("5/ccw"), "Counter-clockwise",
+                                List.of(Stop.of("a"), Stop.of("b"), Stop.of("c"), Stop.of("d"), Stop.of("e"))).withCircular(true))
+                        .withService(Service.of(ServiceKey.parse("5/cw"), "Clockwise",
+                                List.of(Stop.of("e"), Stop.of("d"), Stop.of("c"), Stop.of("b"), Stop.of("a"))).withCircular(true))
+                        .withService(Service.of(ServiceKey.parse("5/fast"), "Express",
+                                List.of(Stop.of("a"), Stop.of("c"), Stop.of("e"))).withCircular(true)))
+                .build();
+        assertFalse(ServicePatterns.express(loops, ServiceKey.parse("5/ccw")));
+        assertFalse(ServicePatterns.express(loops, ServiceKey.parse("5/cw")));
+        assertTrue(ServicePatterns.express(loops, ServiceKey.parse("5/fast")), "a loop that leaves out b and d is still an express");
+    }
+
+    @Test
     void boardsAndClocksMarkTheExpress() {
         Network network = s();
         Line line = network.line("s").orElseThrow();

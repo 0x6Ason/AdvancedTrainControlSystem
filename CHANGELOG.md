@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.2.19 (2026-12-19)
+
+### Fixed
+
+- A line with two loops running opposite ways (clockwise and counter-clockwise round the same
+  stations) is no longer taken for an express: displays drew its bullet as a diamond. Each loop
+  reaches the other's next stop only the long way round, past stations both call at; a service is
+  an express only when it leaves out a station it never calls at.
+- A sign's own words may start with a line bullet: `/atcs display sign 10-st text left {7} to
+  Grand Central` read `{7}` as a platform id and refused the sign.
+
 ## 0.2.18 (2026-12-07)
 
 ### Fixed

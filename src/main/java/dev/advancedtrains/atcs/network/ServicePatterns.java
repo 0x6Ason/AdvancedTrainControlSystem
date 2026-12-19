@@ -40,28 +40,40 @@ public final class ServicePatterns {
         return Set.copyOf(expresses);
     }
 
-    /** Whether {@code service} goes straight from one of its stops to the next past a station {@code other} calls at between them. */
+    /**
+     * Whether {@code service} goes straight from one of its stops to the next past a station {@code other} calls at between them,
+     * one that {@code service} never calls at: an express leaves stations out. Two loops running opposite ways reach each
+     * other's next stop only the long way round, past stations both call at, and are not expresses.
+     */
     static boolean skips(Service service, Service other) {
         List<Integer> mine = calling(service);
+        Set<String> mineStations = new HashSet<>();
+        for (int index : mine) {
+            mineStations.add(service.stop(index).stationId());
+        }
         int pairs = service.circular() ? mine.size() : mine.size() - 1;
         for (int pair = 0; pair < pairs; pair++) {
             String from = service.stop(mine.get(pair)).stationId();
             String to = service.stop(mine.get((pair + 1) % mine.size())).stationId();
-            if (callsBetween(other, from, to)) {
+            if (callsBetween(other, from, to, mineStations)) {
                 return true;
             }
         }
         return false;
     }
 
-    /** Whether the service calls at a station after calling at {@code from} and before calling at {@code to}, in its own order. */
-    private static boolean callsBetween(Service service, String from, String to) {
+    /**
+     * Whether the service calls at a station after calling at {@code from} and before calling at {@code to}, in its own order,
+     * that the other service ({@code calledByOther} are its stations) never calls at.
+     */
+    private static boolean callsBetween(Service service, String from, String to, Set<String> calledByOther) {
         List<Integer> calls = calling(service);
         for (int start = 0; start < calls.size(); start++) {
             if (!service.stop(calls.get(start)).stationId().equals(from)) {
                 continue;
             }
             int limit = service.circular() ? calls.size() : calls.size() - start;
+            boolean left = false;
             for (int step = 1; step < limit; step++) {
                 int at = start + step;
                 if (!service.circular() && at >= calls.size()) {
@@ -69,13 +81,16 @@ public final class ServicePatterns {
                 }
                 String station = service.stop(calls.get(at % calls.size())).stationId();
                 if (station.equals(to)) {
-                    if (step > 1) {
+                    if (left) {
                         return true;
                     }
                     break;
                 }
                 if (station.equals(from)) {
                     break;
+                }
+                if (!calledByOther.contains(station)) {
+                    left = true;
                 }
             }
         }
