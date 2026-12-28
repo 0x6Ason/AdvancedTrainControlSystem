@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.22 (2026-12-28)
+
+### Changed
+
+- At a station where a train line may come in at any of several tracks, a sign to a track shows the
+  track's name large and, small under it, the bullets of all lines that may come in there. All
+  signs to tracks there look the same, and there is room for many lines on one track: the bullets
+  get smaller, then the rest is counted ("+3").
+
 ## 0.2.21 (2026-12-28)
 
 ### Fixed

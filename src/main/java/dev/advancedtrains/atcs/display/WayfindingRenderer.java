@@ -69,6 +69,10 @@ public final class WayfindingRenderer {
     // ---------------------------------------------------------------- direction sign
 
     public static BufferedImage direction(Arrow arrow, List<Mark> marks, String text, @Nullable String note, int width, int height) {
+        return direction(arrow, new Side(marks, text, note), width, height);
+    }
+
+    public static BufferedImage direction(Arrow arrow, Side side, int width, int height) {
         BufferedImage image = Draw.canvas(width, height, BLACK);
         Graphics2D g = Draw.graphics(image);
         try {
@@ -78,9 +82,9 @@ public final class WayfindingRenderer {
             double pad = Draw.clamp(u * 0.13, 6, 40);
             double aspect = (double) width / height;
             if (aspect >= 2.2) {
-                strip(g, arrow, marks, text, note, pad, top, bottom, width);
+                strip(g, arrow, side, pad, top, bottom, width);
             } else {
-                stacked(g, arrow, marks, text, note, pad, top, bottom, width);
+                stacked(g, arrow, side.marks(), side.text(), side.note(), pad, top, bottom, width);
             }
             return image;
         } finally {
@@ -89,8 +93,10 @@ public final class WayfindingRenderer {
     }
 
     /** One row: [arrow] [bullets] [text] ... [arrow], all centred in the room under the stripe. */
-    private static void strip(Graphics2D g, Arrow arrow, List<Mark> marks, String text, @Nullable String note,
-                              double pad, double top, double bottom, int width) {
+    private static void strip(Graphics2D g, Arrow arrow, Side side, double pad, double top, double bottom, int width) {
+        List<Mark> marks = side.marks();
+        String text = side.text();
+        String note = side.note();
         double content = bottom - top;
         double middle = (top + bottom) / 2;
         double d = content * 0.62;
@@ -106,6 +112,10 @@ public final class WayfindingRenderer {
                 drawArrow(g, arrow, left + size / 2, middle, size);
                 left += size + pad;
             }
+        }
+        if (side.track()) {
+            track(g, side, left, right, top, bottom, false);
+            return;
         }
         double bullets = bulletsWidth(g, marks, d, gap);
         if (!marks.isEmpty()) {
@@ -130,6 +140,47 @@ public final class WayfindingRenderer {
         double baseline = middle - block / 2 + cap;
         Draw.text(g, text, left, baseline, font, Color.WHITE);
         Draw.text(g, note, left, baseline + smallCap * 2.0, small, SOFT);
+    }
+
+    /**
+     * A track that several lines share: its name as large as fits, and the bullets of its lines small in a row
+     * under it. More lines make the bullets smaller, down to what can still be read, then the rest is counted ("+3").
+     */
+    private static void track(Graphics2D g, Side side, double left, double right, double top, double bottom, boolean atRight) {
+        double content = bottom - top;
+        double middle = (top + bottom) / 2;
+        double room = Math.max(10, right - left);
+        List<Mark> marks = side.marks();
+        Font font = Draw.of(Fonts.DISPLAY, Draw.fit(g, Fonts.DISPLAY, side.text(), room, sizeForCap(g, Fonts.DISPLAY, content * (marks.isEmpty() ? 0.42 : 0.4))));
+        double textX = atRight ? right - Draw.width(g, font, side.text()) : left;
+        if (marks.isEmpty()) {
+            Draw.textMiddle(g, side.text(), textX, middle, font, Color.WHITE);
+            return;
+        }
+        double d = content * 0.27;
+        double row = bulletsWidth(g, marks, d, d * 0.28);
+        if (row > room) {
+            d = Math.max(content * 0.19, d * room / row);
+        }
+        double gap = d * 0.28;
+        int shown = marks.size();
+        String rest = "";
+        Font small = Draw.of(Fonts.SEMIBOLD, sizeForCap(g, Fonts.SEMIBOLD, d * 0.55));
+        while (shown > 1 && bulletsWidth(g, marks.subList(0, shown), d, gap) + (rest.isEmpty() ? 0 : gap + Draw.width(g, small, rest)) > room + 0.5) {
+            shown--;
+            rest = "+" + (marks.size() - shown);
+        }
+        List<Mark> first = marks.subList(0, shown);
+        row = bulletsWidth(g, first, d, gap) + (rest.isEmpty() ? 0 : gap + Draw.width(g, small, rest));
+        double cap = Draw.cap(g, font);
+        double space = content * 0.13;
+        double baseline = middle - (cap + space + d) / 2 + cap;
+        Draw.text(g, side.text(), textX, baseline, font, Color.WHITE);
+        double x = atRight ? right - row : left;
+        bulletRow(g, first, x, baseline + space + d / 2, d, gap);
+        if (!rest.isEmpty()) {
+            Draw.textMiddle(g, rest, x + row - Draw.width(g, small, rest), baseline + space + d / 2, small, SOFT);
+        }
     }
 
     /** Arrow and bullets on the first row, the text wrapped under them. */
@@ -179,8 +230,15 @@ public final class WayfindingRenderer {
 
     // ---------------------------------------------------------------- pair (two tracks, one each way)
 
-    /** One side of a pair sign: the track's bullets, its name and where its trains go. */
-    public record Side(List<Mark> marks, String text, @Nullable String note) {
+    /**
+     * One side of a pair sign: the track's bullets, its name and where its trains go.
+     *
+     * @param track a track that several lines share: its name large, the bullets small in a row under it
+     */
+    public record Side(List<Mark> marks, String text, @Nullable String note, boolean track) {
+        public Side(List<Mark> marks, String text, @Nullable String note) {
+            this(marks, text, note, false);
+        }
     }
 
     /**
@@ -199,10 +257,10 @@ public final class WayfindingRenderer {
                 double bottom = height - u * 0.09;
                 double pad = Draw.clamp(u * 0.13, 6, 40);
                 int half = width / 2;
-                strip(g, Arrow.LEFT, left.marks(), left.text(), left.note(), pad, top, bottom, half);
+                strip(g, Arrow.LEFT, left, pad, top, bottom, half);
                 AffineTransform saved = g.getTransform();
                 g.translate(half, 0);
-                stripRight(g, right.marks(), right.text(), right.note(), pad, top, bottom, width - half);
+                stripRight(g, right, pad, top, bottom, width - half);
                 g.setTransform(saved);
                 g.setColor(new Color(0x5A5A5A));
                 g.fill(new Rectangle2D.Double(half - Math.max(1, u * 0.012), top + (bottom - top) * 0.12, Math.max(2, u * 0.024), (bottom - top) * 0.76));
@@ -252,10 +310,10 @@ public final class WayfindingRenderer {
             int half = (int) Math.round((end - start) / 2);
             AffineTransform saved = g.getTransform();
             g.translate(start, 0);
-            strip(g, Arrow.NONE, left.marks(), left.text(), left.note(), pad, top, bottom, half);
+            strip(g, Arrow.NONE, left, pad, top, bottom, half);
             g.setTransform(saved);
             g.translate(start + half, 0);
-            strip(g, Arrow.NONE, right.marks(), right.text(), right.note(), pad, top, bottom, (int) Math.round(end - start - half));
+            strip(g, Arrow.NONE, right, pad, top, bottom, (int) Math.round(end - start - half));
             g.setTransform(saved);
             g.setColor(new Color(0x5A5A5A));
             g.fill(new Rectangle2D.Double(start + half - Math.max(1, u * 0.012), top + content * 0.12, Math.max(2, u * 0.024), content * 0.76));
@@ -305,13 +363,19 @@ public final class WayfindingRenderer {
     }
 
     /** A row whose arrow points right and stands at the right end, its text running up to it. */
-    private static void stripRight(Graphics2D g, List<Mark> marks, String text, @Nullable String note,
-                                   double pad, double top, double bottom, int width) {
+    private static void stripRight(Graphics2D g, Side side, double pad, double top, double bottom, int width) {
+        List<Mark> marks = side.marks();
+        String text = side.text();
+        String note = side.note();
         double content = bottom - top;
         double middle = (top + bottom) / 2;
         double size = content * 0.68;
         drawArrow(g, Arrow.RIGHT, width - pad - size / 2, middle, size);
         double right = width - pad - size - pad;
+        if (side.track()) {
+            track(g, side, pad, right, top, bottom, true);
+            return;
+        }
         double d = content * 0.62;
         double gap = d * 0.2;
         double bullets = bulletsWidth(g, marks, d, gap);

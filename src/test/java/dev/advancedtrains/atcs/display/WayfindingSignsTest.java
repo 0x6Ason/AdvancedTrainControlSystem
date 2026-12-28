@@ -18,6 +18,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -241,11 +242,12 @@ class WayfindingSignsTest {
     }
 
     /**
-     * A train line comes in at any of several tracks. A sign to one of them says only "Track 12":
-     * the departure board has the track. A sign that covers all its tracks still names the line.
+     * Where a train line takes any free track, a sign to one of them must not send riders there: it says which track
+     * it is, large, with small bullets of every line that may come in, and the departure board says the rest. The
+     * station's other tracks look the same.
      */
     @Test
-    void aTrainLineWithAnyFreeTrackIsNamedOnlyBySignsToAllOfThem() {
+    void tracksThatTrainLinesShareAreNamedLargeWithSmallBullets() {
         Service in = Service.of(ServiceKey.parse("b/to-gc"), "Long distance", List.of(Stop.parse("village:4/5"), Stop.parse("gc:11/12/13")))
                 .withContinuesAs(ServiceKey.parse("b/to-village"));
         Service out = Service.of(ServiceKey.parse("b/to-village"), "Long distance", List.of(Stop.parse("gc:11/12/13"), Stop.parse("village:4/5")));
@@ -267,11 +269,13 @@ class WayfindingSignsTest {
         for (List<String> sign : List.of(List.of("12", "11"), List.of("14", "13"))) {
             for (String track : sign) {
                 WayfindingRenderer.Side half = WayfindingSigns.side(network, gc, track, sign, 640, 128);
-                assertEquals(track.equals("14") ? "to 1st Street St." : "Track " + track, half.text());
-                assertEquals(track.equals("14") ? 1 : 0, half.marks().size(), "no bullet at a track the train may not take");
+                assertEquals("Track " + track, half.text());
+                assertNull(half.note());
+                assertTrue(half.track());
+                assertEquals(List.of(track.equals("14") ? "S" : "B"), half.marks().stream().map(WayfindingRenderer.Mark::badge).toList());
             }
         }
-        assertFalse(hasColour(WayfindingSigns.pair(network, gc, List.of("12", "11"), 640, 128), 0x283593));
+        assertTrue(hasColour(WayfindingSigns.pair(network, gc, List.of("12", "11"), 640, 128), 0x283593));
         assertEquals("Tracks 11 & 12", WayfindingSigns.platformContent(network, gc, List.of("11", "12")).text());
         assertEquals("to Old Village St.", WayfindingSigns.platformContent(network, gc, List.of("11", "12", "13")).text(), "all its tracks");
         assertEquals("Tracks 11, 12 & 13", WayfindingSigns.lines(network, gc).get(0).note(), "the list of lines still has it");
@@ -280,6 +284,28 @@ class WayfindingSignsTest {
         assertEquals("to Grand Central", left.text(), "both tracks are on the sign, and every train goes there");
         assertEquals("Track 5", left.note());
         assertEquals(1, left.marks().size());
+    }
+
+    /** Many lines on one track: the bullets stay in the sign's half and never reach the arrow or the other half. */
+    @Test
+    void manyLinesOnASharedTrackStayInTheirHalf() {
+        for (int lines : new int[]{1, 6, 9, 20}) {
+            List<WayfindingRenderer.Mark> marks = java.util.stream.IntStream.range(0, lines).mapToObj(i -> new WayfindingRenderer.Mark("" + (char) ('A' + i), GREEN)).toList();
+            WayfindingRenderer.Side full = new WayfindingRenderer.Side(marks, "Track 12", null, true);
+            WayfindingRenderer.Side empty = new WayfindingRenderer.Side(List.of(), "", null);
+            java.awt.image.BufferedImage left = WayfindingRenderer.pair(full, empty, 640, 128);
+            java.awt.image.BufferedImage right = WayfindingRenderer.pair(empty, full, 640, 128);
+            for (int y = 0; y < 128; y++) {
+                for (int x = 0; x < 640; x++) {
+                    if ((left.getRGB(x, y) & 0xFFFFFF) == GREEN) {
+                        assertTrue(x > 80 && x < 310, lines + " lines, left half: " + x);
+                    }
+                    if ((right.getRGB(x, y) & 0xFFFFFF) == GREEN) {
+                        assertTrue(x > 330 && x < 560, lines + " lines, right half: " + x);
+                    }
+                }
+            }
+        }
     }
 
     /** A countdown clock says where the next trains go and when, in minutes, as New York's do. */

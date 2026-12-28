@@ -24,8 +24,9 @@ import java.util.regex.Pattern;
  * and services change, and draws it with {@link WayfindingRenderer}:
  * <ul>
  *     <li>{@code platform}: the lines whose services stop at the sign's platforms and where they
- *     go from here, with what the platforms are called; before any service calls, just that, and
- *     the same for a train line that may come in at other tracks too;</li>
+ *     go from here, with what the platforms are called; before any service calls, just that. At a
+ *     station where a train line may come in at any of several tracks, the name of the track with
+ *     the bullets of its lines small under it;</li>
  *     <li>{@code lines}: every line at the station with its destinations and platforms, then the
  *     transfers to other stations with their lines and walking time;</li>
  *     <li>{@code exit}: "Exit" and the operator's note;</li>
@@ -82,7 +83,7 @@ public final class WayfindingSigns {
                     side(network, station, platforms.get(1), platforms, width, height), width, height);
         }
         WayfindingRenderer.Side content = platformContent(network, station, platforms);
-        return WayfindingRenderer.direction(arrow, content.marks(), content.text(), content.note(), width, height);
+        return WayfindingRenderer.direction(arrow, content, width, height);
     }
 
     /**
@@ -97,6 +98,9 @@ public final class WayfindingSigns {
 
     /** What a platform sign shows: the bullets, "to" its destinations (or its name) and the track names under it. */
     static WayfindingRenderer.Side platformContent(Network network, Station station, List<String> platforms) {
+        if (shared(network, station, platforms)) {
+            return new WayfindingRenderer.Side(callingMarks(network, station.id(), platforms, List.of(), null), platformNames(station, platforms), null, true);
+        }
         Set<String> lineIds = new LinkedHashSet<>();
         Set<String> destinations = new LinkedHashSet<>();
         Set<String> used = new LinkedHashSet<>();
@@ -169,6 +173,30 @@ public final class WayfindingSigns {
         }
         int index = callingIndex(service, stationId, platforms);
         return index < 0 || !service.stop(index).hasChoice() || platforms.containsAll(service.stop(index).platforms());
+    }
+
+    /**
+     * Whether a sign to these tracks says only which track it is, with the bullets of the lines that may come in
+     * there small under its name. So it is at a station where some train line takes any of several tracks and the
+     * sign does not cover all of them: which track the next train has, and where it goes, is on the departure board.
+     * Every sign to a track there looks the same, also where one line has the track to itself.
+     */
+    static boolean shared(Network network, Station station, List<String> platforms) {
+        if (platforms.isEmpty() || !platforms.stream().allMatch(id -> named(station, id))) {
+            return false;
+        }
+        for (Service service : network.services()) {
+            if (network.line(service.key().lineId()).map(line -> line.kind() != Line.Kind.TRAIN).orElse(true)) {
+                continue;
+            }
+            for (int index = 0; index < service.size(); index++) {
+                Stop stop = service.stop(index);
+                if (stop.stops() && stop.stationId().equals(station.id()) && stop.hasChoice() && !platforms.containsAll(stop.platforms())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** The index of the service's first call at the station on one of the platforms, or -1. */
@@ -253,6 +281,9 @@ public final class WayfindingSigns {
         String number = station.platform(platform).map(Platform::displayName).orElse(platform);
         boolean own = named(station, platform);
         boolean narrow = (double) width / height < 3.0;
+        if (!narrow && shared(network, station, covered)) {
+            return new WayfindingRenderer.Side(callingMarks(network, station.id(), List.of(platform), List.of(), null), number, null, true);
+        }
         Set<String> lineIds = new LinkedHashSet<>();
         Set<String> destinations = new LinkedHashSet<>();
         for (Service service : network.services()) {
