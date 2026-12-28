@@ -160,7 +160,9 @@ Train lines differ in two ways, as a mainline does from a subway:
   Its TrainCarts destination becomes that track (with `control.set-destinations`, so TrainCarts'
   `switcher` signs find the way), switch signs can send it by track (`left gc:13`), and boards show
   the track as soon as it is given. A subway's stop can name several tracks too (a terminus filling
-  its platforms in turn), but a subway normally keeps to its platforms.
+  its platforms in turn), but a subway normally keeps to its platforms. Where the choice comes later
+  on its trip, or on the next trip of a train waiting at the end of the line, the train is given a
+  track ahead of time if one is free, so the boards there have it minutes before.
 
 A station is called the way its platforms are named: a platform with a name of its own
 (`/atcs station platform gc 13 Track 13`) is called by it on boards and signs; one known only by

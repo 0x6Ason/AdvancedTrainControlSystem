@@ -87,7 +87,8 @@ public final class EventLog {
             case JourneyEvent.ServiceChanged changed -> line.append(",\"from\":")
                     .append(changed.from() == null ? "null" : quote(changed.from().toString()))
                     .append(",\"to\":").append(changed.to() == null ? "null" : quote(changed.to().toString()));
-            case JourneyEvent.TripCompleted completed -> line.append(",\"service\":").append(quote(completed.service().toString()));
+            case JourneyEvent.TripCompleted completed -> line.append(",\"service\":").append(quote(completed.service().toString()))
+                    .append(",\"dwell\":").append(completed.dwell() == null ? "null" : seconds(completed.dwell().toMillis()));
         }
         append(line.append('}').toString());
     }

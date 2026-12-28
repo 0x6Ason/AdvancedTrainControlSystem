@@ -18,7 +18,8 @@ public sealed interface JourneyEvent {
      * The train arrived at a calling stop of its service.
      *
      * @param fromIndex  the stop it came from when that was the previous stop, otherwise -1
-     * @param travelTime time since leaving {@code fromIndex}, or {@code null}
+     * @param travelTime time since leaving {@code fromIndex}, or {@code null}; with {@code fromIndex}
+     *                   -1 the time it took from the end of its last trip round to this platform
      */
     record Arrived(
             String trainId,
@@ -81,7 +82,14 @@ public sealed interface JourneyEvent {
             @Nullable ServiceKey to) implements JourneyEvent {
     }
 
-    /** The train left the last stop of a non-circular service with no continuation. */
-    record TripCompleted(String trainId, Instant at, ServiceKey service) implements JourneyEvent {
+    /**
+     * The train left the last stop of a non-circular service.
+     *
+     * @param stopIndex that last stop
+     * @param dwell     time spent there when the train runs on as another service, which no
+     *                  {@link Departed} reports; {@code null} otherwise
+     */
+    record TripCompleted(String trainId, Instant at, ServiceKey service, int stopIndex, @Nullable Duration dwell)
+            implements JourneyEvent {
     }
 }

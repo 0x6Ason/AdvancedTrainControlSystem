@@ -66,7 +66,7 @@ hologram:
   # A hologram board (/atcs display hologram): the header, then one line per departure.
   header: "<white><b><station></b></white><platform_suffix>"
   platform-suffix: " <gray>Platform <platform></gray>"
-  departure: "<line_color><b><line_short></b></line_color> <white><destination></white>  <status>  <dark_gray>P<platform></dark_gray>"
+  departure: "<line_color><b><line_short></b></line_color> <white><destination></white>  <status>  <dark_gray><platform_label></dark_gray>"
   empty: "<gray>No departures</gray>"
 
 board:
@@ -75,7 +75,7 @@ board:
     - "<line_color><b><line_short></b></line_color> <black><service></black>"
     - "<black><destination></black>"
     - "<status>"
-    - "<dark_gray>Platform <platform></dark_gray>"
+    - "<dark_gray><platform_label></dark_gray>"
   status-due: "<dark_blue><eta></dark_blue>"
   status-boarding: "<dark_green>Boarding</dark_green>"
   status-arriving: "<dark_green>Arriving</dark_green>"

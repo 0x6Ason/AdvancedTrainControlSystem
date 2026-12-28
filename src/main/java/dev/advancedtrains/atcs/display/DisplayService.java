@@ -673,7 +673,7 @@ public final class DisplayService {
                 WayfindingRenderer.countdownRows(width, height))) {
             Line line = network.line(departure.service().key().lineId()).orElse(null);
             if (line != null) {
-                rows.add(countdown(departure, line, network));
+                rows.add(countdown(departure, line, network, display.platforms().size() != 1));
             }
         }
         if (rows.equals(countdowns.get(display.id()))) {
@@ -684,8 +684,11 @@ public final class DisplayService {
         show(display, MapPixels.of(WayfindingRenderer.countdown(rows, empty, width, height)), null, null);
     }
 
-    /** One train on a countdown clock: "Boarding", "Arriving", "3 min" ("~3 min" for a guess), "Delayed". */
-    static WayfindingRenderer.Countdown countdown(Departures.Departure departure, Line line, Network network) {
+    /**
+     * One train on a countdown clock: "Boarding", "Arriving", "3 min" ("~3 min" for a guess),
+     * "Delayed"; with its platform where the clock is for more than one.
+     */
+    static WayfindingRenderer.Countdown countdown(Departures.Departure departure, Line line, Network network, boolean platforms) {
         String destination = departure.service().destinationFrom(departure.stopIndex())
                 .map(stop -> network.stationName(stop.stationId())).orElse(departure.service().name());
         String due;
@@ -706,7 +709,8 @@ public final class DisplayService {
             }
         }
         boolean express = dev.advancedtrains.atcs.network.ServicePatterns.express(network, departure.service().key());
-        return new WayfindingRenderer.Countdown(new WayfindingRenderer.Mark(line.shortName(), line.color(), express), destination, due, alert);
+        return new WayfindingRenderer.Countdown(new WayfindingRenderer.Mark(line.shortName(), line.color(), express), destination,
+                platforms ? BoardRenderer.platformLabel(network, departure) : null, due, alert);
     }
 
     static SplitFlapRenderer.Row row(Departures.Departure departure, Line line, Network network) {

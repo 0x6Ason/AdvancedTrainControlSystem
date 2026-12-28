@@ -54,7 +54,7 @@ class BoardRendererTest {
         assertEquals("Boarding", plain(BoardRenderer.departure(boarding, network, messages)).get(2));
 
         Departures.Departure unknown = new Departures.Departure("t", north, 1, null, OptionalDouble.empty(), Departures.Status.EN_ROUTE);
-        assertEquals(List.of("A Local", "Station S3", "Expected", "Platform -"), plain(BoardRenderer.departure(unknown, network, messages)));
+        assertEquals(List.of("A Local", "Station S3", "Expected", ""), plain(BoardRenderer.departure(unknown, network, messages)));
 
         assertEquals(List.of("", "No further", "departures", ""), plain(BoardRenderer.empty(messages)));
     }

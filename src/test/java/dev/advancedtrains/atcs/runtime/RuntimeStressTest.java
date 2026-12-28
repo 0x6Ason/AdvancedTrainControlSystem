@@ -852,6 +852,71 @@ class RuntimeStressTest {
     }
 
     /**
+     * Boards show a train's track at a terminus well before it is next: from when the train sets
+     * out, and already while it waits at the other end of the line. Only a free track is given
+     * that early, and it stays the train's own until it has called there.
+     */
+    @Test
+    void aTrackFurtherOnIsGivenAheadOfTimeButOnlyAFreeOne() throws Exception {
+        ServiceKey out = ServiceKey.parse("r/out");
+        ServiceKey back = ServiceKey.parse("r/back");
+        Service there = service("r/out", "s1:1", "s2:1", "s3:1/2").withContinuesAs(back);
+        Service home = service("r/back", "s3:1/2", "s2:2", "s1:1").withContinuesAs(out);
+        start(network(3, there, home));
+        route(out, 0, point(100, 4), point(200, 4));
+        route(out, 1, point(200, 4), point(300, 4));
+        route(back, 0, point(300, 4), point(200, 4));
+        route(back, 1, point(200, 4), point(100, 4));
+        runtime.chooseTracks(free -> free - 1);
+        List<FakeTrain> all = new ArrayList<>();
+        for (int n = 1; n <= 3; n++) {
+            FakeTrain train = new FakeTrain("T" + n, there, 100, 4);
+            all.add(train);
+            trains.add(train);
+            runtime.assign(train, out);
+            clock.set(T0.plusSeconds(40L * n));
+            arrive(train, 0, "");
+            clock.set(T0.plusSeconds(40L * n + 20));
+            depart(train);
+        }
+        assertTrue("2".equals(runtime.givenTrack("T1", "s3")), "two stops ahead: " + runtime.givenTrack("T1", "s3"));
+        assertTrue("1".equals(runtime.givenTrack("T2", "s3")), "the other one: " + runtime.givenTrack("T2", "s3"));
+        assertTrue(runtime.givenTrack("T3", "s3") == null, "none is free, so the third train's is left open");
+
+        clock.set(T0.plusSeconds(200));
+        arrive(all.get(0), 1, "");
+        assertTrue("2".equals(runtime.givenTrack("T1", "s3")), "kept on the way");
+        clock.set(T0.plusSeconds(222));
+        depart(all.get(0));
+        clock.set(T0.plusSeconds(260));
+        arrive(all.get(0), 2, "");
+        clock.set(T0.plusSeconds(300));
+        leave(all.get(0), "s3");
+        assertTrue(runtime.givenTrack("T1", "s3") == null, "let go");
+
+        clock.set(T0.plusSeconds(310));
+        arrive(all.get(2), 1, "");
+        assertTrue("2".equals(runtime.givenTrack("T3", "s3")), "free again, so T3 has it: " + runtime.givenTrack("T3", "s3"));
+
+        // Back at s1, T1 waits for its next trip out: with both tracks taken it has none yet.
+        all.get(0).service = home;
+        clock.set(T0.plusSeconds(340));
+        arrive(all.get(0), 1, "");
+        clock.set(T0.plusSeconds(362));
+        depart(all.get(0));
+        clock.set(T0.plusSeconds(400));
+        arrive(all.get(0), 2, "");
+        assertTrue(runtime.givenTrack("T1", "s3") == null, "T2 and T3 are still to come");
+        assertTrue(runtime.departures("s3", platform -> true).stream().anyMatch(departure -> departure.trainId().equals("T1")
+                && departure.platformId() == null), "but s3's board has it");
+        clock.set(T0.plusSeconds(420));
+        runtime.trainRemoved("T2");
+        depart(all.get(0));
+        assertTrue("1".equals(runtime.givenTrack("T1", "s3")), "it sets out with a track: " + runtime.givenTrack("T1", "s3"));
+        runtime.stop();
+    }
+
+    /**
      * Trains running close together towards a terminus are each given a track long before they
      * get there, so mostly none is free. They then take its tracks in turn: always taking the
      * first would send every other train to the same track, close behind the one before.

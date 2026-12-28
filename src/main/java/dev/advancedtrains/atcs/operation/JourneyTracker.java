@@ -335,6 +335,7 @@ public final class JourneyTracker {
             return;
         }
 
+        boolean cameRound = journey.startPending;
         journey.startPending = false;
         journey.platform = observation.platform();
         journey.lastPlatform = observation.platform();
@@ -358,7 +359,9 @@ public final class JourneyTracker {
 
         int fromIndex = -1;
         Duration travelTime = null;
-        if (journey.lastIndex >= 0 && journey.segmentStart != null && stepsAhead(service, journey.lastIndex, index) > 0) {
+        if (cameRound) {
+            travelTime = journey.segmentStart == null ? null : Duration.between(journey.segmentStart, observation.at());
+        } else if (journey.lastIndex >= 0 && journey.segmentStart != null && stepsAhead(service, journey.lastIndex, index) > 0) {
             // The next stop, or one a few stops on when the stops between have no triggers: the
             // time is still a measurement, shared out over the stops it spans when learned.
             fromIndex = journey.lastIndex;
@@ -456,10 +459,10 @@ public final class JourneyTracker {
         if (continuation == null) {
             journey.phase = JourneyPhase.COMPLETED;
             events.add(new JourneyEvent.Departed(journey.trainId, at, service.key(), index, platform, -1, dwell));
-            events.add(new JourneyEvent.TripCompleted(journey.trainId, at, service.key()));
+            events.add(new JourneyEvent.TripCompleted(journey.trainId, at, service.key(), index, null));
             return;
         }
-        events.add(new JourneyEvent.TripCompleted(journey.trainId, at, service.key()));
+        events.add(new JourneyEvent.TripCompleted(journey.trainId, at, service.key(), index, dwell));
         journey.service = continuation.key();
         journey.approachAnnouncedFor = -1;
         journey.skipStations.clear();

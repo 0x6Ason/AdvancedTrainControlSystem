@@ -34,6 +34,15 @@ public interface Estimator {
     Optional<Estimate> estimate(JourneySnapshot journey, Service service, int target, Instant now);
 
     /**
+     * The estimate for the train reaching stop {@code target} of the service it runs on as after
+     * its present trip: until the end of this trip, the stand there, and the way from there. Empty
+     * when that cannot be told.
+     */
+    default Optional<Estimate> estimateNextTrip(JourneySnapshot journey, Service service, Service next, int target, Instant now) {
+        return Optional.empty();
+    }
+
+    /**
      * Seconds until the train reaches stop {@code target} of its service: zero while it stands
      * there, empty when the journey state or the learned timings are insufficient.
      */

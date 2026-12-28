@@ -34,7 +34,9 @@ for about a second; `displays.board-animation: false` changes them at once. A bo
 minutes, so it changes about once a minute per departure, and only while a player is within 96
 blocks.
 It lists the soonest trains, but no more than two of one service while another service has a
-train waiting; rows still free go to the next trains.
+train waiting; rows still free go to the next trains. A train that waits at the end of its line,
+or is on the way there, is listed for its way back where its service continues as another one. The
+platform stays blank for a train that will be given one of several tracks and has none yet.
 
 An express is marked as in New York: its bullet is a diamond, a local's a disc. A service counts
 as an express when it runs through a station that another service of its line calls at between

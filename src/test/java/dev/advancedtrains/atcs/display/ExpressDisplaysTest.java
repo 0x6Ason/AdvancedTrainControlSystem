@@ -100,9 +100,9 @@ class ExpressDisplaysTest {
         assertFalse(slow.express());
         assertEquals(SplitFlapRenderer.Remark.NONE, slow.remark());
         assertTrue(DisplayService.countdown(new Departures.Departure("x", express, 1, "2", OptionalDouble.of(120),
-                Departures.Status.EN_ROUTE), line, network).mark().express());
+                Departures.Status.EN_ROUTE), line, network, false).mark().express());
         assertFalse(DisplayService.countdown(new Departures.Departure("l", local, 1, "2", OptionalDouble.of(120),
-                Departures.Status.EN_ROUTE), line, network).mark().express());
+                Departures.Status.EN_ROUTE), line, network, false).mark().express());
 
         // The line flap: the local's is the line colour all over, the express's a dark flap with a diamond.
         BufferedImage both = SplitFlapRenderer.image("Bay Area St.", null, "14:05", List.of(slow, fast), "No departures", 896, 384);

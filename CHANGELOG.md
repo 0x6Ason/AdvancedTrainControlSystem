@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.2.25 (2026-12-28)
+
+### Added
+
+- Boards list trains that are still at the end of their line, or on the way there, and come back:
+  a train of a service that continues as another is a departure of its next trip too, with the rest
+  of its stand and the way back in its time. Before, a station near a terminus could show "No
+  further departures" with a train about to set off. Every train is listed once, at its next call
+  at the board's platforms.
+- Countdown clocks that cover several platforms show the platform of each train.
+- `<platform_label>` for board signs and holograms: "Track 4" where the platform has a name of its
+  own, else "Platform 4", and nothing while the train has not been given a track. It replaces
+  "Platform <platform>" in the default `messages.yml`, which read "Platform Track 4"; a file of
+  yours keeps its text.
+
+### Changed
+
+- A train is given its track at a stop naming several as soon as it sets out, or while it waits at
+  the end of its last trip, instead of at the stop before, so boards show it minutes earlier. Only
+  a free track is given that early; with none free the train gets one at the stop before, as until
+  now. It keeps the track it was given.
+- The letter in a line's bullet is larger and stands exactly in the middle; bullets on signs to
+  tracks are larger.
+
+### Fixed
+
+- How long trains stand at the end of a line that continues as another service is learned, and so
+  is the time round a loop to the platform the next trip starts at. Estimates there used the default
+  dwell, and a train in the loop had none.
+- A train standing at a stop with several tracks no longer pushes back the estimate of the next one
+  coming in beside it.
+
 ## 0.2.24 (2026-12-28)
 
 ### Fixed

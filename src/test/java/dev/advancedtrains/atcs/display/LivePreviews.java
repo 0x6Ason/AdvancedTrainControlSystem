@@ -69,7 +69,7 @@ public final class LivePreviews {
                             : dev.advancedtrains.atcs.operation.Departures.Status.EN_ROUTE);
                     board.add(DisplayService.row(departure, line, network));
                     if (clock.size() < 3) {
-                        clock.add(DisplayService.countdown(departure, line, network));
+                        clock.add(DisplayService.countdown(departure, line, network, true));
                     }
                     train++;
                 }

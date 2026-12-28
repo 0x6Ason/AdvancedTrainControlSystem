@@ -40,7 +40,8 @@ public final class BoardRenderer {
 
     /**
      * The placeholders of one departure: {@code line}, {@code line_short}, {@code line_color},
-     * {@code service}, {@code destination}, {@code platform}, {@code eta} and {@code status}.
+     * {@code service}, {@code destination}, {@code platform} ("4"), {@code platform_label}
+     * ("Platform 4", or its own name such as "Track 4"), {@code eta} and {@code status}.
      * Boards, hologram boards and board pictures all use them. The departure's line must exist.
      */
     public static TagResolver placeholders(Departures.Departure departure, Network network, Messages messages) {
@@ -56,6 +57,8 @@ public final class BoardRenderer {
             placeholders.resolver(Placeholder.unparsed("service", serviceName));
         }
         placeholders.resolver(Placeholder.unparsed("platform", platformName(network, departure)));
+        String label = platformLabel(network, departure);
+        placeholders.resolver(Placeholder.unparsed("platform_label", label == null ? "" : label));
         Component eta = departure.etaSeconds().isPresent()
                 ? messages.duration(departure.etaSeconds().getAsDouble())
                 : Component.empty();
@@ -96,6 +99,17 @@ public final class BoardRenderer {
             return messages.render("board.status-estimated", Placeholder.component("eta", eta));
         }
         return messages.render("board.status-due", Placeholder.component("eta", eta));
+    }
+
+    /** The departure's platform as one reads it out: its name ("Track 4"), else "Platform 4"; null while it is not known. */
+    public static @Nullable String platformLabel(Network network, Departures.Departure departure) {
+        if (departure.platformId() == null) {
+            return null;
+        }
+        String stationId = departure.service().stop(departure.stopIndex()).stationId();
+        String name = network.station(stationId).flatMap(station -> station.platform(departure.platformId()))
+                .map(dev.advancedtrains.atcs.network.Platform::name).orElse("");
+        return name.isBlank() ? "Platform " + departure.platformId() : name;
     }
 
     public static String platformName(Network network, Departures.Departure departure) {

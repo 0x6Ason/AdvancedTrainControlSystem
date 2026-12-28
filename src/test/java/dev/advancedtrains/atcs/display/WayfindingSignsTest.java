@@ -316,7 +316,7 @@ class WayfindingSignsTest {
                 .line(new Line("s", "Line S", "S", GREEN, Map.of("to-first", out), null)).build();
         Line s = network.line("s").orElseThrow();
         java.util.function.Function<dev.advancedtrains.atcs.operation.Departures.Departure, String> due =
-                departure -> DisplayService.countdown(departure, s, network).due();
+                departure -> DisplayService.countdown(departure, s, network, false).due();
         dev.advancedtrains.atcs.operation.Departures.Status enRoute = dev.advancedtrains.atcs.operation.Departures.Status.EN_ROUTE;
         assertEquals("Boarding", due.apply(new dev.advancedtrains.atcs.operation.Departures.Departure("S-1", out, 0, "14",
                 java.util.OptionalDouble.of(0), dev.advancedtrains.atcs.operation.Departures.Status.BOARDING)));
@@ -327,10 +327,60 @@ class WayfindingSignsTest {
         assertEquals("~3 min", due.apply(new dev.advancedtrains.atcs.operation.Departures.Departure("S-4", out, 0, "14",
                 java.util.OptionalDouble.of(130), enRoute, true, false)));
         WayfindingRenderer.Countdown next = DisplayService.countdown(new dev.advancedtrains.atcs.operation.Departures.Departure("S-3", out, 0, "14",
-                java.util.OptionalDouble.of(130), enRoute), s, network);
+                java.util.OptionalDouble.of(130), enRoute), s, network, false);
         assertEquals("1st Street St.", next.destination());
         assertEquals(2, WayfindingRenderer.countdownRows(512, 128), "two trains on a clock one frame high");
         assertTrue(hasColour(WayfindingRenderer.countdown(List.of(next), "No departures", 512, 128), GREEN), "the S's bullet");
+    }
+
+    /** A clock for several platforms says which one, by its name where it has one; a clock over one platform does not. */
+    @Test
+    void aClockForSeveralPlatformsShowsThePlatform() {
+        Service in = Service.of(ServiceKey.parse("b/in"), "Long distance", List.of(Stop.parse("village:4/5"), Stop.of("gc")));
+        Station village = new Station("village", "Old Village St.", Map.of("4", Platform.of("4").withName("Track 4"), "5", Platform.of("5")), null);
+        Network network = Network.builder().station(village).station(Station.of("gc", "Grand Central"))
+                .line(new Line("b", "Line B", "B", 0x283593, Map.of("in", in), null)).build();
+        Line b = network.line("b").orElseThrow();
+        java.util.function.Function<String, dev.advancedtrains.atcs.operation.Departures.Departure> from = platform ->
+                new dev.advancedtrains.atcs.operation.Departures.Departure("B-1", in, 0, platform, java.util.OptionalDouble.of(130),
+                        dev.advancedtrains.atcs.operation.Departures.Status.EN_ROUTE);
+        assertEquals("Track 4", DisplayService.countdown(from.apply("4"), b, network, true).platform());
+        assertEquals("Platform 5", DisplayService.countdown(from.apply("5"), b, network, true).platform());
+        assertNull(DisplayService.countdown(from.apply(null), b, network, true).platform(), "not given one yet");
+        assertNull(DisplayService.countdown(from.apply("4"), b, network, false).platform());
+    }
+
+    /** The letter of a bullet has the same room left and right, and above and below, at every size and in every shape. */
+    @Test
+    void lettersStandInTheMiddleOfTheirBullets() {
+        for (boolean diamond : new boolean[] {false, true}) {
+            for (String letter : List.of("B", "S", "7", "1", "M", "10")) {
+                for (int d = 20; d <= 64; d++) {
+                    BufferedImage image = Draw.canvas(d, d, java.awt.Color.BLACK);
+                    java.awt.Graphics2D g = Draw.graphics(image);
+                    Draw.bullet(g, letter, 0x283593, 0, d / 2.0, d, diamond);
+                    g.dispose();
+                    int left = d, right = -1, top = d, bottom = -1;
+                    for (int y = 0; y < d; y++) {
+                        for (int x = 0; x < d; x++) {
+                            if ((image.getRGB(x, y) >> 16 & 0xFF) > 0x70) {
+                                left = Math.min(left, x);
+                                right = Math.max(right, x);
+                                top = Math.min(top, y);
+                                bottom = Math.max(bottom, y);
+                            }
+                        }
+                    }
+                    String where = letter + " at " + d + (diamond ? " diamond" : "") + ": " + left + " " + (d - 1 - right) + " " + top + " " + (d - 1 - bottom);
+                    assertTrue(Math.abs(left - (d - 1 - right)) <= 1 && Math.abs(top - (d - 1 - bottom)) <= 1, where);
+                    if (letter.equals("B")) {
+                        assertEquals(left, d - 1 - right, where);
+                        assertEquals(top, d - 1 - bottom, where);
+                        assertTrue(bottom - top + 1 >= d * (diamond ? 0.36 : 0.52), "large enough to read: " + where);
+                    }
+                }
+            }
+        }
     }
 
     private static boolean hasColour(BufferedImage image, int rgb) {

@@ -76,23 +76,37 @@ public final class TravelTimes {
                 recordSegment(network, arrived.service(), arrived.fromIndex(), arrived.stopIndex(), arrived.platform().platformId(),
                         arrived.travelTime());
                 recordPlatform(network, arrived.service(), arrived.stopIndex(), arrived.platform().platformId());
-            }
-            case JourneyEvent.Passed passed when passed.stopIndex() >= 0 ->
-                    recordSegment(network, passed.service(), passed.fromIndex(), passed.stopIndex(), passed.platform().platformId(),
-                            passed.travelTime());
-            case JourneyEvent.Departed departed -> {
-                if (departed.dwell() != null) {
-                    times(network, departed.service()).ifPresent(times -> {
-                        if (times.dwell.update(departed.stopIndex(), departed.dwell().toMillis() / 1000.0)) {
+                if (arrived.fromIndex() < 0 && arrived.travelTime() != null) {
+                    times(network, arrived.service()).ifPresent(times -> {
+                        if (times.turn.update(arrived.stopIndex(), arrived.travelTime().toMillis() / 1000.0)) {
                             dirty = true;
                         }
                     });
                 }
+            }
+            case JourneyEvent.Passed passed when passed.stopIndex() >= 0 ->
+                    recordSegment(network, passed.service(), passed.fromIndex(), passed.stopIndex(), passed.platform().platformId(),
+                            passed.travelTime());
+            case JourneyEvent.TripCompleted completed ->
+                    recordDwell(network, completed.service(), completed.stopIndex(), completed.dwell());
+            case JourneyEvent.Departed departed -> {
+                recordDwell(network, departed.service(), departed.stopIndex(), departed.dwell());
                 recordInterval(network, departed.service(), departed.stopIndex(), departed.at());
             }
             default -> {
             }
         }
+    }
+
+    private void recordDwell(Network network, ServiceKey key, int stopIndex, @Nullable Duration dwell) {
+        if (dwell == null) {
+            return;
+        }
+        times(network, key).ifPresent(times -> {
+            if (times.dwell.update(stopIndex, dwell.toMillis() / 1000.0)) {
+                dirty = true;
+            }
+        });
     }
 
     private void recordSegment(Network network, ServiceKey key, int fromIndex, int toIndex, String toPlatform,
@@ -253,6 +267,15 @@ public final class TravelTimes {
         return times == null ? OptionalDouble.empty() : times.dwell.get(index);
     }
 
+    /**
+     * Seconds from the end of the trip before until the train stands at stop {@code index}, where a
+     * trip starts at another platform than the last one ended at and the train runs round to it.
+     */
+    public OptionalDouble turnSeconds(Service service, int index) {
+        ServiceTimes times = current(service);
+        return times == null ? OptionalDouble.empty() : times.turn.get(index);
+    }
+
     /** The platform trains of this service were last seen using at stop {@code index}. */
     public Optional<String> usualPlatform(Service service, int index) {
         ServiceTimes times = current(service);
@@ -294,6 +317,7 @@ public final class TravelTimes {
             }
             fresh.dwell.copyFrom(old.dwell, source, index);
             fresh.interval.copyFrom(old.interval, source, index);
+            fresh.turn.copyFrom(old.turn, source, index);
             fresh.platforms[index] = old.platforms[source];
             int nextSource = index + 1 < mapping.length ? mapping[index + 1]
                     : after.circular() && mapping.length > 0 ? mapping[0] : -1;
@@ -340,6 +364,9 @@ public final class TravelTimes {
             if (times.interval.knownCount() > 0) {
                 node.set("intervals", times.interval.serialize());
             }
+            if (times.turn.knownCount() > 0) {
+                node.set("turns", times.turn.serialize());
+            }
             node.set("platforms", Arrays.stream(times.platforms).map(value -> value == null ? "" : value).toList());
         }
         if (!shared.isEmpty()) {
@@ -379,6 +406,7 @@ public final class TravelTimes {
                 times.segment.deserialize(node.getStringList("segments"));
                 times.dwell.deserialize(node.getStringList("dwell"));
                 times.interval.deserialize(node.getStringList("intervals"));
+                times.turn.deserialize(node.getStringList("turns"));
                 List<String> platforms = node.getStringList("platforms");
                 for (int index = 0; index < Math.min(size, platforms.size()); index++) {
                     String value = platforms.get(index);
@@ -398,6 +426,8 @@ public final class TravelTimes {
         private final Series segment;
         private final Series dwell;
         private final Series interval;
+        /** Running round to the first platform of a trip; see {@link #turnSeconds}. */
+        private final Series turn;
         private final String[] platforms;
 
         private ServiceTimes(String fingerprint, int size) {
@@ -406,6 +436,7 @@ public final class TravelTimes {
             this.segment = new Series(size);
             this.dwell = new Series(size);
             this.interval = new Series(size);
+            this.turn = new Series(size);
             this.platforms = new String[size];
         }
     }

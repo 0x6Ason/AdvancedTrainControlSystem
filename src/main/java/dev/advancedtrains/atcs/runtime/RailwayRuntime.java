@@ -1549,13 +1549,17 @@ public final class RailwayRuntime implements TrainApi {
         if (chosen == null) {
             chosen = new PlatformRef(stop.stationId(), stop.platformId());
         }
-        givenTracks.put(trainName, chosen);
-        lastGiven.put(chosen, ++tracksGiven);
+        give(trainName, stop, chosen);
+        return chosen.platformId();
+    }
+
+    private void give(String trainName, Stop stop, PlatformRef track) {
+        givenTracks.put(trainName, track);
+        lastGiven.put(track, ++tracksGiven);
         estimates = null;
         if (debug) {
-            logger.info("[debug] " + trainName + " is given " + chosen + " of " + stop.format());
+            logger.info("[debug] " + trainName + " is given " + track + " of " + stop.format());
         }
-        return chosen.platformId();
     }
 
     /**
@@ -1749,24 +1753,60 @@ public final class RailwayRuntime implements TrainApi {
     /**
      * Gives a train its track at its next calling stop as soon as that stop is known, where the stop
      * names several, so boards can show it and the switches on the way send the train there; the
-     * track it had at the stop it has now called at is let go.
+     * track it had at the stop it has now called at is let go. Where the choice comes later on its
+     * way the train is given one of those tracks ahead of time, but only a free one: with none free
+     * that waits until the stop is next.
      */
     private void giveNextTrack(String trainName, Network network) {
         JourneySnapshot journey = tracker.snapshot(trainName).orElse(null);
         Service service = journey == null || journey.service() == null ? null : network.service(journey.service()).orElse(null);
         // A train not yet seen at any stop of its service, such as one just spawned part way
         // along, would take the service's first stop for its next one and book a track there.
-        int next = service == null || journey.lastIndex() < 0 ? -1 : journey.nextCallingIndex(service);
-        if (next < 0) {
-            givenTracks.remove(trainName);
+        // One running round to the platform its trip starts at has been at a stop, the last of its trip before.
+        boolean known = service != null && (journey.lastIndex() >= 0 || journey.segmentStart() != null);
+        int next = known ? journey.nextCallingIndex(service) : -1;
+        Stop stop = next < 0 ? null : service.stop(next);
+        if (stop != null && stop.hasChoice()) {
+            track(trainName, stop);
             return;
         }
-        Stop stop = service.stop(next);
-        if (!stop.hasChoice()) {
-            givenTracks.remove(trainName);
+        Stop later = known ? laterChoice(service, next, network) : null;
+        PlatformRef given = givenTracks.get(trainName);
+        if (later != null && given != null && given.stationId().equals(later.stationId()) && later.platforms().contains(given.platformId())) {
             return;
         }
-        track(trainName, stop);
+        givenTracks.remove(trainName);
+        if (later == null) {
+            return;
+        }
+        List<PlatformRef> free = later.platforms().stream().map(platform -> new PlatformRef(later.stationId(), platform))
+                .filter(candidate -> platformFree(candidate, trainName)).toList();
+        if (!free.isEmpty()) {
+            give(trainName, later, free.get(choice.applyAsInt(free.size())));
+        }
+    }
+
+    /**
+     * The first calling stop after {@code from} that names several tracks: on the rest of the trip,
+     * or, for a train at its last stop ({@code from} is -1), on the trip it runs on with.
+     */
+    private static @Nullable Stop laterChoice(Service service, int from, Network network) {
+        Service trip = service;
+        int index = from;
+        if (from < 0) {
+            trip = service.continuesAs() == null ? null : network.service(service.continuesAs()).orElse(null);
+            String here = service.stop(service.size() - 1).stationId();
+            for (int start = 0; trip != null && index < 0 && start < trip.size(); start++) {
+                index = trip.stop(start).stationId().equals(here) ? start : -1;
+            }
+        }
+        for (int step = 0; trip != null && index >= 0 && step < trip.size(); step++) {
+            index = trip.nextCallingIndex(index);
+            if (index >= 0 && trip.stop(index).hasChoice()) {
+                return trip.stop(index);
+            }
+        }
+        return null;
     }
 
     public void trainRemoved(String name) {

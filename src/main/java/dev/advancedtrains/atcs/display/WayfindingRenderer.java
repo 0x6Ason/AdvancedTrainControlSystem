@@ -151,16 +151,16 @@ public final class WayfindingRenderer {
         double middle = (top + bottom) / 2;
         double room = Math.max(10, right - left);
         List<Mark> marks = side.marks();
-        Font font = Draw.of(Fonts.DISPLAY, Draw.fit(g, Fonts.DISPLAY, side.text(), room, sizeForCap(g, Fonts.DISPLAY, content * (marks.isEmpty() ? 0.42 : 0.4))));
+        Font font = Draw.of(Fonts.DISPLAY, Draw.fit(g, Fonts.DISPLAY, side.text(), room, sizeForCap(g, Fonts.DISPLAY, content * (marks.isEmpty() ? 0.42 : 0.38))));
         double textX = atRight ? right - Draw.width(g, font, side.text()) : left;
         if (marks.isEmpty()) {
             Draw.textMiddle(g, side.text(), textX, middle, font, Color.WHITE);
             return;
         }
-        double d = content * 0.27;
+        double d = content * 0.38;
         double row = bulletsWidth(g, marks, d, d * 0.28);
         if (row > room) {
-            d = Math.max(content * 0.19, d * room / row);
+            d = Math.max(content * 0.22, d * room / row);
         }
         double gap = d * 0.28;
         int shown = marks.size();
@@ -173,7 +173,7 @@ public final class WayfindingRenderer {
         List<Mark> first = marks.subList(0, shown);
         row = bulletsWidth(g, first, d, gap) + (rest.isEmpty() ? 0 : gap + Draw.width(g, small, rest));
         double cap = Draw.cap(g, font);
-        double space = content * 0.13;
+        double space = content * 0.12;
         double baseline = middle - (cap + space + d) / 2 + cap;
         Draw.text(g, side.text(), textX, baseline, font, Color.WHITE);
         double x = atRight ? right - row : left;
@@ -556,8 +556,14 @@ public final class WayfindingRenderer {
 
     // ---------------------------------------------------------------- countdown clock
 
-    /** One coming train on a countdown clock: its line's bullet, where it goes, and when ("3 min"). */
-    public record Countdown(Mark mark, String destination, String due, boolean alert) {
+    /**
+     * One coming train on a countdown clock: its line's bullet, where it goes, the platform it
+     * leaves from ("Track 4") and when ("3 min").
+     *
+     * @param platform the platform to show, or null on a clock of one platform, which hangs over it,
+     *                 and for a train that has not been given one yet
+     */
+    public record Countdown(Mark mark, String destination, @Nullable String platform, String due, boolean alert) {
     }
 
     private static final Color ALERT = new Color(0xF5A623);
@@ -570,7 +576,8 @@ public final class WayfindingRenderer {
 
     /**
      * A platform countdown clock in the manner of New York's: the next trains one under the other,
-     * each with its line's bullet, its destination and the minutes until it comes on the right.
+     * each with its line's bullet, its destination and the minutes until it comes on the right,
+     * the platform in small letters before them where the clock is for several.
      */
     public static BufferedImage countdown(List<Countdown> trains, String empty, int width, int height) {
         BufferedImage image = Draw.canvas(width, height, BLACK);
@@ -601,7 +608,19 @@ public final class WayfindingRenderer {
                 Font dueFont = Draw.of(Fonts.DISPLAY, sizeForCap(g, Fonts.DISPLAY, rowHeight * 0.34));
                 double dueWidth = Draw.width(g, dueFont, train.due());
                 Draw.textMiddle(g, train.due(), width - pad - dueWidth, middle, dueFont, train.alert() ? ALERT : Color.WHITE);
-                double room = Math.max(10, width - pad - dueWidth - pad * 0.8 - x);
+                double right = width - pad - dueWidth - pad * 0.8;
+                if (train.platform() != null && !train.platform().isEmpty()) {
+                    // The platforms of all rows start in one column, as wide as the widest time leaves.
+                    Font small = Draw.of(Fonts.SEMIBOLD, sizeForCap(g, Fonts.SEMIBOLD, rowHeight * 0.23));
+                    double column = width - pad - pad * 0.8;
+                    for (Countdown other : trains.subList(0, Math.min(rows, trains.size()))) {
+                        double platformWidth = other.platform() == null ? 0 : Draw.width(g, small, other.platform());
+                        column = Math.min(column, width - pad - Draw.width(g, dueFont, other.due()) - pad * 1.1 - platformWidth);
+                    }
+                    Draw.textMiddle(g, train.platform(), column, middle, small, SOFT);
+                    right = column - pad * 0.8;
+                }
+                double room = Math.max(10, right - x);
                 Font font = Draw.of(Fonts.DISPLAY, Draw.fit(g, Fonts.DISPLAY, train.destination(), room,
                         sizeForCap(g, Fonts.DISPLAY, rowHeight * 0.34)));
                 Draw.textMiddle(g, train.destination(), x, middle, font, Color.WHITE);

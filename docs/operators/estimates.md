@@ -16,6 +16,9 @@ ATCS learns, it is not told. Nothing in `network.yml` says how long a stretch ta
   some; a new express is accurate from its first trip.
 - **Stop lengths per stop**, learned the same way, with the dwell an `atcs station` sign sets
   known exactly rather than learned.
+- **The next trip.** Where a service continues as another one, a train is timed past the end of its
+  line: the way there, its usual stand (or what is left of it), the run round to the other platform
+  where the next trip starts at one, and the way back.
 - **Where the train is.** The remaining time on the current stretch comes from the train's
   position along the recorded track, not only from the clock, so a train that was slow or held
   does not sit on *Arriving* while the number says otherwise.

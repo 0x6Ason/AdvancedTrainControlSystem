@@ -207,7 +207,7 @@ final class Draw {
         double left = Math.round(x);
         double top = Math.round(centreY - d / 2);
         double width = d;
-        Font font = of(Fonts.BOLD, d * (text.length() <= 1 ? 0.64 : 0.5));
+        Font font = of(Fonts.BOLD, d * (text.length() <= 1 ? 0.8 : text.length() == 2 ? 0.62 : 0.5));
         if (text.length() > 2) {
             width = Math.round(Math.max(d, width(g, font, text) + d * 0.5));
         }
@@ -218,7 +218,7 @@ final class Draw {
             g.fill(new Ellipse2D.Double(left, top, d, d));
         }
         double fitted = fit(g, font, text, width - d * 0.24, font.getSize2D());
-        inkCentred(g, text, left + width / 2, top + d / 2, of(Fonts.BOLD, fitted), on(rgb));
+        badge(g, text, left, top, width, d, of(Fonts.BOLD, fitted), on(rgb));
         return width;
     }
 
@@ -241,10 +241,41 @@ final class Draw {
         shape.closePath();
         g.setColor(new Color(rgb));
         g.fill(shape);
-        Font font = of(Fonts.BOLD, d * (text.length() <= 1 ? 0.46 : 0.34));
-        double fitted = fit(g, font, text, d * 0.5, font.getSize2D());
-        inkCentred(g, text, left + d / 2, top + d / 2, of(Fonts.BOLD, fitted), on(rgb));
+        Font font = of(Fonts.BOLD, d * (text.length() <= 1 ? 0.56 : 0.38));
+        double fitted = fit(g, font, text, d * 0.54, font.getSize2D());
+        badge(g, text, left, top, d, d, of(Fonts.BOLD, fitted), on(rgb));
         return d;
+    }
+
+    /**
+     * The letters of a bullet, in the middle of the box at (left, top) to the pixel: their ink is
+     * drawn out or in by less than a pixel each way so that it covers whole pixels with the same
+     * number left over on either side. Set at fractions of a pixel, a letter in a small bullet
+     * comes out of the map colours with one soft edge and looks pushed to one side.
+     */
+    private static void badge(Graphics2D g, String text, double left, double top, double width, double height, Font font, Color color) {
+        if (text.isEmpty()) {
+            return;
+        }
+        java.awt.font.GlyphVector glyphs = font.createGlyphVector(g.getFontRenderContext(), text);
+        java.awt.geom.Rectangle2D ink = glyphs.getVisualBounds();
+        double cap = cap(g, font);
+        if (ink.getWidth() <= 0 || cap <= 0) {
+            return;
+        }
+        double inkWidth = even(ink.getWidth(), width);
+        double inkHeight = even(cap, height);
+        java.awt.geom.AffineTransform place = new java.awt.geom.AffineTransform();
+        place.translate(left + (width - inkWidth) / 2, top + (height + inkHeight) / 2);
+        place.scale(inkWidth / ink.getWidth(), inkHeight / cap);
+        place.translate(-ink.getX(), 0);
+        g.setColor(color);
+        g.fill(place.createTransformedShape(glyphs.getOutline()));
+    }
+
+    /** The whole number nearest to {@code size} that leaves the same whole number of pixels on both sides of {@code box}. */
+    private static double even(double size, double box) {
+        return Math.max(1, box - 2 * Math.round((box - size) / 2));
     }
 
     static double bulletWidth(Graphics2D g, String text, double diameter) {

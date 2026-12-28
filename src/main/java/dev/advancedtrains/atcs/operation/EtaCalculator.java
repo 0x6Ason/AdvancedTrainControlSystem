@@ -30,6 +30,9 @@ public final class EtaCalculator implements Estimator {
         Priors NONE = (service, fromIndex) -> OptionalDouble.empty();
     }
 
+    /** The time taken for running round to the platform of the next trip until a train has shown it. */
+    static final double TURN_SECONDS = 15;
+
     private final TravelTimes times;
     private final double defaultDwellSeconds;
     private final EtaContext context;
@@ -113,7 +116,7 @@ public final class EtaCalculator implements Estimator {
                 cursor = service.nextIndex(last);
             }
             case IN_TRANSIT -> {
-                Optional<Estimate> remaining = remainingSegment(journey, service, now);
+                Optional<Estimate> remaining = last < 0 ? remainingTurn(journey, service, now) : remainingSegment(journey, service, now);
                 if (remaining.isEmpty()) {
                     return Optional.empty();
                 }
@@ -125,6 +128,58 @@ public final class EtaCalculator implements Estimator {
             }
         }
 
+        return along(total, service, cursor, target);
+    }
+
+    @Override
+    public Optional<Estimate> estimateNextTrip(JourneySnapshot journey, Service service, Service next, int target, Instant now) {
+        return estimate(journey, service, service.size() - 1, now)
+                .flatMap(arrival -> nextTrip(arrival, journey, service, next, target, now));
+    }
+
+    /** As {@link #estimateNextTrip}, from an estimate of the arrival at the end of the present trip. */
+    Optional<Estimate> nextTrip(Estimate arrival, JourneySnapshot journey, Service service, Service next, int target, Instant now) {
+        int end = service.size() - 1;
+        int start = JourneyTracker.locate(next, service.stop(end).stationId(), -1);
+        if (start < 0 || target < start || target >= next.size()) {
+            return Optional.empty();
+        }
+        boolean standing = journey.phase() == JourneyPhase.AT_STOP && journey.lastIndex() == end;
+        Estimate total = standing
+                ? arrival.plus(remainingAtStop(journey, service, end, now), false)
+                : arrival.plus(dwell(service, end), times.dwellSeconds(service, end).isEmpty());
+        String here = standing && journey.platform() != null ? journey.platform().platformId() : service.stop(end).platformId();
+        if (here != null && next.stop(start).platformId() != null && !next.stop(start).platforms().contains(here)) {
+            // It runs round to another platform first and calls there.
+            Estimate turn = turn(next, start);
+            return along(total.plus(turn.seconds(), turn.approximate()), next, start, target);
+        }
+        if (start == target) {
+            return Optional.of(total);
+        }
+        Estimate left = total;
+        return segment(next, start)
+                .flatMap(first -> along(left.plus(first.seconds(), first.approximate()), next, next.nextIndex(start), target));
+    }
+
+    /** The time round to the first platform of a trip: learned, else a guess. */
+    private Estimate turn(Service service, int start) {
+        OptionalDouble learned = times.turnSeconds(service, start);
+        return learned.isPresent() ? new Estimate(learned.getAsDouble(), false, false) : new Estimate(TURN_SECONDS, true, false);
+    }
+
+    /** What is left of running round to the platform the trip starts at, for a train that left the end of its last one. */
+    private Optional<Estimate> remainingTurn(JourneySnapshot journey, Service service, Instant now) {
+        if (journey.segmentStart() == null) {
+            return Optional.empty();
+        }
+        Estimate turn = turn(service, 0);
+        double left = Math.max(context.standing(journey.trainId()) ? 5 : 0, turn.seconds() - elapsed(journey.segmentStart(), now));
+        return Optional.of(turn.withSeconds(left));
+    }
+
+    /** The time to stop {@code target} for a train that reaches stop {@code cursor} of the service in {@code total}. */
+    private Optional<Estimate> along(Estimate total, Service service, int cursor, int target) {
         for (int step = 0; step <= service.size(); step++) {
             if (cursor < 0) {
                 return Optional.empty();

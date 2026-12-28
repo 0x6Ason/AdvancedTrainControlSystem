@@ -98,7 +98,9 @@ public final class ConsistentEstimates implements Estimator {
                 arrival = pushed;
             }
             projected.computeIfAbsent(train, ignored -> new HashMap<>()).put(visit.stop(), arrival);
-            double clear = arrival + aheadDwell(visit.journey(), service, visit.stop(), now) + SEPARATION_SECONDS;
+            // Where a stop has several tracks the next train comes in beside the one standing there.
+            double stand = service.stop(visit.stop()).hasChoice() ? 0 : aheadDwell(visit.journey(), service, visit.stop(), now);
+            double clear = arrival + stand + SEPARATION_SECONDS;
             clearAt.merge(visit.stop(), clear, Math::max);
         }
     }
@@ -109,6 +111,12 @@ public final class ConsistentEstimates implements Estimator {
             return plain.remainingAtStop(ahead, service, stop, now);
         }
         return plain.dwell(service, stop);
+    }
+
+    @Override
+    public Optional<Estimate> estimateNextTrip(JourneySnapshot journey, Service service, Service next, int target, Instant now) {
+        return estimate(journey, service, service.size() - 1, now)
+                .flatMap(arrival -> plain.nextTrip(arrival, journey, service, next, target, now));
     }
 
     @Override
