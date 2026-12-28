@@ -240,6 +240,48 @@ class WayfindingSignsTest {
         assertEquals(java.util.Optional.empty(), ending.continuesTo(network), "to-first continues as nothing");
     }
 
+    /**
+     * A train line comes in at any of several tracks. A sign to one of them says only "Track 12":
+     * the departure board has the track. A sign that covers all its tracks still names the line.
+     */
+    @Test
+    void aTrainLineWithAnyFreeTrackIsNamedOnlyBySignsToAllOfThem() {
+        Service in = Service.of(ServiceKey.parse("b/to-gc"), "Long distance", List.of(Stop.parse("village:4/5"), Stop.parse("gc:11/12/13")))
+                .withContinuesAs(ServiceKey.parse("b/to-village"));
+        Service out = Service.of(ServiceKey.parse("b/to-village"), "Long distance", List.of(Stop.parse("gc:11/12/13"), Stop.parse("village:4/5")));
+        Service s = Service.of(ServiceKey.parse("s/to-first"), "Local", List.of(Stop.parse("gc:14"), Stop.of("first")));
+        Map<String, Platform> tracks = new java.util.LinkedHashMap<>();
+        for (String id : List.of("11", "12", "13", "14")) {
+            tracks.put(id, Platform.of(id).withName("Track " + id));
+        }
+        Map<String, Platform> ends = new java.util.LinkedHashMap<>();
+        for (String id : List.of("4", "5")) {
+            ends.put(id, Platform.of(id).withName("Track " + id));
+        }
+        Station gc = new Station("gc", "Grand Central", tracks, null);
+        Station village = new Station("village", "Old Village St.", ends, null);
+        Network network = Network.builder().station(gc).station(village).station(Station.of("first", "1st Street St."))
+                .line(new Line("b", "Line B", "B", 0x283593, ordered("to-gc", in, "to-village", out), null, Line.Kind.TRAIN))
+                .line(new Line("s", "Line S", "S", GREEN, Map.of("to-first", s), null, Line.Kind.TRAIN)).build();
+
+        for (List<String> sign : List.of(List.of("12", "11"), List.of("14", "13"))) {
+            for (String track : sign) {
+                WayfindingRenderer.Side half = WayfindingSigns.side(network, gc, track, sign, 640, 128);
+                assertEquals(track.equals("14") ? "to 1st Street St." : "Track " + track, half.text());
+                assertEquals(track.equals("14") ? 1 : 0, half.marks().size(), "no bullet at a track the train may not take");
+            }
+        }
+        assertFalse(hasColour(WayfindingSigns.pair(network, gc, List.of("12", "11"), 640, 128), 0x283593));
+        assertEquals("Tracks 11 & 12", WayfindingSigns.platformContent(network, gc, List.of("11", "12")).text());
+        assertEquals("to Old Village St.", WayfindingSigns.platformContent(network, gc, List.of("11", "12", "13")).text(), "all its tracks");
+        assertEquals("Tracks 11, 12 & 13", WayfindingSigns.lines(network, gc).get(0).note(), "the list of lines still has it");
+
+        WayfindingRenderer.Side left = WayfindingSigns.side(network, village, "5", List.of("5", "4"), 640, 128);
+        assertEquals("to Grand Central", left.text(), "both tracks are on the sign, and every train goes there");
+        assertEquals("Track 5", left.note());
+        assertEquals(1, left.marks().size());
+    }
+
     /** A countdown clock says where the next trains go and when, in minutes, as New York's do. */
     @Test
     void aCountdownClockShowsTheNextTrainsAndTheirMinutes() {

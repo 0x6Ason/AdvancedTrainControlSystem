@@ -24,7 +24,8 @@ import java.util.regex.Pattern;
  * and services change, and draws it with {@link WayfindingRenderer}:
  * <ul>
  *     <li>{@code platform}: the lines whose services stop at the sign's platforms and where they
- *     go from here, with what the platforms are called; before any service calls, just that;</li>
+ *     go from here, with what the platforms are called; before any service calls, just that, and
+ *     the same for a train line that may come in at other tracks too;</li>
  *     <li>{@code lines}: every line at the station with its destinations and platforms, then the
  *     transfers to other stations with their lines and walking time;</li>
  *     <li>{@code exit}: "Exit" and the operator's note;</li>
@@ -77,8 +78,8 @@ public final class WayfindingSigns {
     static BufferedImage platform(Network network, Station station, List<String> platforms, WayfindingRenderer.Arrow arrow,
                                   int width, int height) {
         if (split(station, platforms, width, height)) {
-            return WayfindingRenderer.split(arrow, side(network, station, platforms.get(0), width, height),
-                    side(network, station, platforms.get(1), width, height), width, height);
+            return WayfindingRenderer.split(arrow, side(network, station, platforms.get(0), platforms, width, height),
+                    side(network, station, platforms.get(1), platforms, width, height), width, height);
         }
         WayfindingRenderer.Side content = platformContent(network, station, platforms);
         return WayfindingRenderer.direction(arrow, content.marks(), content.text(), content.note(), width, height);
@@ -101,7 +102,7 @@ public final class WayfindingSigns {
         Set<String> used = new LinkedHashSet<>();
         for (Service service : network.services()) {
             int index = callingIndex(service, station.id(), platforms);
-            if (index < 0) {
+            if (index < 0 || !nameable(network, service, station.id(), platforms)) {
                 continue;
             }
             lineIds.add(service.key().lineId());
@@ -153,6 +154,21 @@ public final class WayfindingSigns {
             }
         }
         return names;
+    }
+
+    /**
+     * Whether a sign may name this service at the tracks it points to. A train line whose stop names
+     * several tracks (gc:11/12/13) comes in at any of them, so a sign to one of them would send its
+     * riders to the wrong track as often as not: they find it on the departure board, and the sign
+     * keeps to the track's name. A sign covering all of them, or the whole station, may name it. A
+     * subway line that alternates between two tracks is still named at both.
+     */
+    static boolean nameable(Network network, Service service, String stationId, List<String> platforms) {
+        if (platforms.isEmpty() || !network.line(service.key().lineId()).map(line -> line.kind() == Line.Kind.TRAIN).orElse(false)) {
+            return true;
+        }
+        int index = callingIndex(service, stationId, platforms);
+        return index < 0 || !service.stop(index).hasChoice() || platforms.containsAll(service.stop(index).platforms());
     }
 
     /** The index of the service's first call at the station on one of the platforms, or -1. */
@@ -219,12 +235,18 @@ public final class WayfindingSigns {
 
     /** Two platforms, the first to the left and the second to the right, as over an island. */
     static BufferedImage pair(Network network, Station station, List<String> platforms, int width, int height) {
-        WayfindingRenderer.Side left = side(network, station, platforms.isEmpty() ? null : platforms.get(0), width, height);
-        WayfindingRenderer.Side right = side(network, station, platforms.size() < 2 ? null : platforms.get(1), width, height);
+        WayfindingRenderer.Side left = side(network, station, platforms.isEmpty() ? null : platforms.get(0), platforms, width, height);
+        WayfindingRenderer.Side right = side(network, station, platforms.size() < 2 ? null : platforms.get(1), platforms, width, height);
         return WayfindingRenderer.pair(left, right, width, height);
     }
 
     static WayfindingRenderer.Side side(Network network, Station station, @Nullable String platform, int width, int height) {
+        return side(network, station, platform, platform == null ? List.of() : List.of(platform), width, height);
+    }
+
+    /** One half of a sign to {@code covered}: what it says of {@code platform}. */
+    static WayfindingRenderer.Side side(Network network, Station station, @Nullable String platform, List<String> covered,
+                                        int width, int height) {
         if (platform == null) {
             return new WayfindingRenderer.Side(List.of(), "", null);
         }
@@ -235,12 +257,14 @@ public final class WayfindingSigns {
         Set<String> destinations = new LinkedHashSet<>();
         for (Service service : network.services()) {
             int index = callingIndex(service, station.id(), List.of(platform));
-            if (index < 0) continue;
+            if (index < 0 || !nameable(network, service, station.id(), covered)) {
+                continue;
+            }
             lineIds.add(service.key().lineId());
             service.destinationFrom(index).filter(stop -> !stop.stationId().equals(station.id()))
                     .ifPresent(stop -> destinations.add(network.stationName(stop.stationId())));
         }
-        List<WayfindingRenderer.Mark> marks = callingMarks(network, station.id(), List.of(platform), null);
+        List<WayfindingRenderer.Mark> marks = callingMarks(network, station.id(), List.of(platform), covered, null);
         String name = label(network, station, List.of(platform), lineIds);
         if (narrow) {
             // A pylon has room for one thing each way: the track's number, or a subway platform's bullet.
@@ -344,9 +368,16 @@ public final class WayfindingSigns {
      */
     static List<WayfindingRenderer.Mark> callingMarks(Network network, String stationId, List<String> platforms,
                                                       @Nullable String lineId) {
+        return callingMarks(network, stationId, platforms, platforms, lineId);
+    }
+
+    /** As above, on a sign that points to {@code covered} and speaks of {@code platforms} here. */
+    private static List<WayfindingRenderer.Mark> callingMarks(Network network, String stationId, List<String> platforms,
+                                                              List<String> covered, @Nullable String lineId) {
         java.util.Map<String, boolean[]> kinds = new java.util.HashMap<>();
         for (Service service : network.services()) {
-            if (lineId != null && !service.key().lineId().equals(lineId) || callingIndex(service, stationId, platforms) < 0) {
+            if (lineId != null && !service.key().lineId().equals(lineId) || callingIndex(service, stationId, platforms) < 0
+                    || !nameable(network, service, stationId, covered)) {
                 continue;
             }
             boolean express = dev.advancedtrains.atcs.network.ServicePatterns.express(network, service.key());

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.21 (2026-12-28)
+
+### Fixed
+
+- Signs to one track no longer name a train line that may come in at any of several: they say only
+  "Track 12", and riders find their track on the departure board. A sign that covers all of the
+  line's tracks still names it, and subway lines are named as before.
+
 ## 0.2.20 (2026-12-28)
 
 ### Changed
