@@ -1,5 +1,7 @@
 package dev.advancedtrains.atcs.runtime;
 
+import dev.advancedtrains.atcs.api.NextStop;
+import dev.advancedtrains.atcs.api.TrainApi;
 import dev.advancedtrains.atcs.board.BoardService;
 import dev.advancedtrains.atcs.display.DisplayService;
 import dev.advancedtrains.atcs.board.SignLinkPublisher;
@@ -81,7 +83,9 @@ import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntUnaryOperator;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.logging.Level;
@@ -92,7 +96,7 @@ import java.util.stream.Collectors;
  * Runs the railway: turns platform signals into journeys, keeps passenger displays, boards and maps
  * up to date, and persists learned timings. Main thread only.
  */
-public final class RailwayRuntime {
+public final class RailwayRuntime implements TrainApi {
     private static final Duration JOURNEY_EXPIRY = Duration.ofMinutes(30);
 
     private final Plugin plugin;
@@ -273,6 +277,8 @@ public final class RailwayRuntime {
     /** When each track was last given (a running count), so tracks with no free one are taken in turn. */
     private final Map<PlatformRef, Long> lastGiven = new HashMap<>();
     private long tracksGiven;
+    /** Which of several free tracks a train is given: one of so many, at random. */
+    private IntUnaryOperator choice = free -> ThreadLocalRandom.current().nextInt(free);
     /** Where each loaded train is and how fast it moves, refreshed every second. */
     private record TrainState(String world, double x, double y, double z, double speed, Instant at, @Nullable Instant standingSince) {
     }
@@ -1479,18 +1485,9 @@ public final class RailwayRuntime {
         ServiceKey key = journey != null && journey.service() != null
                 ? journey.service()
                 : ServiceResolver.resolve(train.info(), network).orElse(null);
-        String next = null;
-        String nextPlatform = null;
-        if (key != null) {
-            Service service = network.service(key).orElse(null);
-            if (service != null) {
-                int index = journey == null || journey.phase() == JourneyPhase.IDLE ? service.nextIndex(-1)
-                        : journey.phase() == JourneyPhase.COMPLETED ? -1
-                        : service.nextIndex(journey.lastIndex());
-                next = index < 0 ? null : service.stop(index).stationId();
-                nextPlatform = index < 0 ? null : track(train.name(), service.stop(index));
-            }
-        }
+        Stop ahead = stopAhead(key, journey, network);
+        String next = ahead == null ? null : ahead.stationId();
+        String nextPlatform = ahead == null ? null : track(train.name(), ahead);
         boolean toDepot = ServiceResolver.isDepotBound(train.info().tags());
         Optional<SwitchRules.Rule> rule = rules.pick(new SwitchRules.Context(key, next, toDepot,
                 platform -> platformFree(platform, train.name()), nextPlatform), network);
@@ -1506,11 +1503,11 @@ public final class RailwayRuntime {
 
     /**
      * The track a train is to use at a stop: the planned platform, or, where the stop names several
-     * tracks, the one the train was given. A train is given one the first time this is asked, the
-     * first of the stop's tracks that is free (nothing standing there, no other train given it or
-     * sent there), else the one the fewest other trains stand at or were given, and of those the
-     * one given longest ago, so trains bound for a busy terminus take its tracks in turn; it keeps
-     * it until it has called there. Null for a stop that names no platform.
+     * tracks, the one the train was given. A train is given one the first time this is asked, any
+     * of the stop's tracks that is free (nothing standing there, no other train given it or sent
+     * there), at random as at a real terminus, else the one the fewest other trains stand at or were
+     * given, and of those the one given longest ago, so trains bound for a busy terminus take its
+     * tracks in turn; it keeps it until it has called there. Null for a stop that names no platform.
      */
     @Nullable String track(String trainName, Stop stop) {
         if (!stop.hasChoice()) {
@@ -1521,14 +1518,9 @@ public final class RailwayRuntime {
             return given.platformId();
         }
         givenTracks.keySet().removeIf(name -> tracker.snapshot(name).isEmpty() && !name.equals(trainName));
-        PlatformRef chosen = null;
-        for (String platform : stop.platforms()) {
-            PlatformRef candidate = new PlatformRef(stop.stationId(), platform);
-            if (platformFree(candidate, trainName)) {
-                chosen = candidate;
-                break;
-            }
-        }
+        List<PlatformRef> free = stop.platforms().stream().map(platform -> new PlatformRef(stop.stationId(), platform))
+                .filter(candidate -> platformFree(candidate, trainName)).toList();
+        PlatformRef chosen = free.isEmpty() ? null : free.get(choice.applyAsInt(free.size()));
         if (chosen == null) {
             // Always choosing the first here would send every other train of a busy service to
             // the same track, close behind the one before.
@@ -1562,6 +1554,61 @@ public final class RailwayRuntime {
             logger.info("[debug] " + trainName + " is given " + chosen + " of " + stop.format());
         }
         return chosen.platformId();
+    }
+
+    /**
+     * The next stop of a train, from where its journey is, or null at the end or without a service. At its last
+     * stop that is the next one of the service it continues as: the signs just behind a terminus are passed before
+     * the whole train has left the stop, which is when it changes over.
+     */
+    private static @Nullable Stop stopAhead(@Nullable ServiceKey key, @Nullable JourneySnapshot journey, Network network) {
+        Service service = key == null ? null : network.service(key).orElse(null);
+        if (service == null) {
+            return null;
+        }
+        int index = journey == null || journey.phase() == JourneyPhase.IDLE ? service.nextIndex(-1)
+                : journey.phase() == JourneyPhase.COMPLETED ? -1
+                : service.nextIndex(journey.lastIndex());
+        if (index >= 0) {
+            return service.stop(index);
+        }
+        Service next = journey == null || journey.phase() == JourneyPhase.COMPLETED || service.continuesAs() == null ? null
+                : network.service(service.continuesAs()).orElse(null);
+        PlatformRef here = journey == null ? null : journey.lastPlatform();
+        if (next == null || here == null) {
+            return null;
+        }
+        for (int start = 0; start < next.size(); start++) {
+            Stop first = next.stop(start);
+            if (first.stationId().equals(here.stationId())) {
+                if (first.platformId() != null && !first.platforms().contains(here.platformId())) {
+                    return first; // it calls at the other side first
+                }
+                int after = next.nextIndex(start);
+                return after < 0 ? null : next.stop(after);
+            }
+        }
+        return null;
+    }
+
+    @Override
+    public Optional<NextStop> nextStop(String trainName) {
+        TrainHandle train = trains.train(trainName).orElse(null);
+        if (train == null || ServiceResolver.isDepotBound(train.info().tags())) {
+            return Optional.empty();
+        }
+        Network network = store.network();
+        JourneySnapshot journey = tracker.snapshot(trainName).orElse(null);
+        ServiceKey key = journey != null && journey.service() != null
+                ? journey.service()
+                : ServiceResolver.resolve(train.info(), network).orElse(null);
+        Stop ahead = stopAhead(key, journey, network);
+        return ahead == null ? Optional.empty() : Optional.of(new NextStop(ahead.stationId(), track(trainName, ahead)));
+    }
+
+    /** Which of so many free tracks a train is given, in place of chance (for tests). */
+    void chooseTracks(IntUnaryOperator choice) {
+        this.choice = choice;
     }
 
     /** The track a train was given at a station, or null. */

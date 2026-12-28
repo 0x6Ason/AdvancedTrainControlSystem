@@ -472,6 +472,8 @@ class RuntimeStressTest {
 
         Yard yard = new Yard();
         runtime = new RailwayRuntime(plugin(), store, yard, yard, (sign, powered) -> { }, settings, messages, clock);
+        // Chance has no place in a test: the first free track, unless a test asks for another.
+        runtime.chooseTracks(free -> 0);
         runtime.start(null, null, null);
         assertTrue(tasks.size() >= 7, "the runtime schedules its tasks: " + tasks.size());
     }
@@ -743,6 +745,80 @@ class RuntimeStressTest {
         depart(t1);
         assertTrue(runtime.givenTrack("T1", "s3") == null, "T1 has called there and lets its track go");
         assertTrue("2".equals(runtime.givenTrack("T2", "s3")), "T2 keeps its track");
+        runtime.stop();
+    }
+
+    /**
+     * Which free track a train is given is left to chance, among the free ones only, and other
+     * plugins can ask where it is going: the next stop with that track.
+     */
+    @Test
+    void aTrainIsGivenAnyOfTheFreeTracksAndOthersCanAskWhich() throws Exception {
+        ServiceKey key = ServiceKey.parse("r/in");
+        start(network(4, service("r/in", "s1:1", "s2:1", "s3:1/2/3/4", "s4:1")));
+        route(key, 0, point(100, 4), point(200, 4));
+        route(key, 1, point(200, 4), point(300, 4));
+        route(key, 2, point(300, 4), point(400, 4));
+        Service in = network.service(key).orElseThrow();
+        List<Integer> asked = new ArrayList<>();
+        runtime.chooseTracks(free -> {
+            asked.add(free);
+            return free - 1;
+        });
+        List<FakeTrain> all = new ArrayList<>();
+        List<String> given = new ArrayList<>();
+        for (int n = 1; n <= 3; n++) {
+            FakeTrain train = new FakeTrain("T" + n, in, 200, 4);
+            all.add(train);
+            trains.add(train);
+            runtime.assign(train, key);
+            clock.set(T0.plusSeconds(60L * n));
+            arrive(train, 1, "");
+            clock.set(T0.plusSeconds(60L * n + 22));
+            depart(train);
+            given.add(runtime.givenTrack(train.name(), "s3"));
+        }
+        assertTrue(List.of("4", "3", "2").equals(given), "the last free one each time: " + given);
+        assertTrue(List.of(4, 3, 2).equals(asked), "only free ones are offered: " + asked);
+        dev.advancedtrains.atcs.api.NextStop next = runtime.nextStop("T2").orElseThrow();
+        assertTrue(next.stationId().equals("s3") && "3".equals(next.platformId()), "asking again does not change it: " + next);
+        assertTrue(asked.size() == 3, "and gives no new track");
+        clock.set(T0.plusSeconds(300));
+        arrive(all.get(1), 2, "");
+        clock.set(T0.plusSeconds(322));
+        depart(all.get(1));
+        next = runtime.nextStop("T2").orElseThrow();
+        assertTrue(next.stationId().equals("s4") && "1".equals(next.platformId()), "then the stop after: " + next);
+        assertTrue(runtime.nextStop("nobody").isEmpty(), "no such train");
+        runtime.stop();
+    }
+
+    /** The signs right behind a terminus are reached before the train's last cart has left the stop. */
+    @Test
+    void aTrainAtItsTerminusAlreadyKnowsTheFirstStopOfItsWayBack() throws Exception {
+        ServiceKey out = ServiceKey.parse("r/out");
+        Service there = service("r/out", "s1:1", "s2:1", "s3:1/2");
+        there = new Service(there.key(), there.name(), there.stops(), false, ServiceKey.parse("r/back"), there.match(), List.of());
+        start(network(3, there, service("r/back", "s3:1/2", "s2:2", "s1:1")));
+        route(out, 0, point(100, 4), point(200, 4));
+        route(out, 1, point(200, 4), point(300, 4));
+        runtime.chooseTracks(free -> 0);
+        FakeTrain train = new FakeTrain("T", there, 200, 4);
+        trains.add(train);
+        runtime.assign(train, out);
+        arrive(train, 1, "");
+        clock.set(T0.plusSeconds(20));
+        depart(train);
+        dev.advancedtrains.atcs.api.NextStop next = runtime.nextStop("T").orElseThrow();
+        assertTrue(next.stationId().equals("s3") && "1".equals(next.platformId()), "on its way: " + next);
+        clock.set(T0.plusSeconds(60));
+        arrive(train, 2, "");
+        next = runtime.nextStop("T").orElseThrow();
+        assertTrue(next.stationId().equals("s2") && "2".equals(next.platformId()), "still at the terminus: " + next);
+        clock.set(T0.plusSeconds(90));
+        leave(train, "s3");
+        next = runtime.nextStop("T").orElseThrow();
+        assertTrue(next.stationId().equals("s2") && "2".equals(next.platformId()), "and after leaving it: " + next);
         runtime.stop();
     }
 

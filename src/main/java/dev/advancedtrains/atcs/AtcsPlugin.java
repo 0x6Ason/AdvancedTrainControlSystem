@@ -16,6 +16,7 @@ import dev.advancedtrains.atcs.network.Service;
 import dev.advancedtrains.atcs.operation.JourneyPhase;
 import dev.advancedtrains.atcs.runtime.RailwayRuntime;
 import dev.advancedtrains.atcs.api.FareApi;
+import dev.advancedtrains.atcs.api.TrainApi;
 import dev.advancedtrains.atcs.display.DisplayService;
 import dev.advancedtrains.atcs.display.Logos;
 import dev.advancedtrains.atcs.editor.EditorApi;
@@ -107,6 +108,7 @@ public final class AtcsPlugin extends JavaPlugin implements Support.PluginContro
             fares.load().forEach(error -> getLogger().warning("fares.yml: " + error));
             fareService = new FareService(this, fares, store, runtime::times, runtime.measure());
             getServer().getServicesManager().register(FareApi.class, fareService, this, ServicePriority.Normal);
+            getServer().getServicesManager().register(TrainApi.class, runtime, this, ServicePriority.Normal);
             runtime.setFareSummary(fareService::summary);
             startFareRides(trains);
             if (getServer().getPluginManager().getPlugin("PlaceholderAPI") != null) {

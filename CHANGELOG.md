@@ -1,6 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.2.20 (2026-12-28)
+
+### Changed
+
+- A train whose stop names several tracks is given any of the free ones, at random, instead of
+  always the first. It still keeps its track once given, and with none free trains still take the
+  tracks in turn.
+
+### Added
+
+- `TrainApi`, for plugins that share track with ATCS trains: the next stop of a train and the track
+  it was given there.
+
+### Fixed
+
+- A switch sign right behind a terminus, which a train reaches before its last cart has left the
+  stop, already knows where the service the train continues as calls next. It took the train to be
+  at the end of its trip and left the switch as it was.
 
 ## 0.2.19 (2026-12-19)
 

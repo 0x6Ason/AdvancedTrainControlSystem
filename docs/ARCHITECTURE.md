@@ -41,7 +41,7 @@ touched when installed.
 | `web` | The static website: `WebModel` (the network and live JSON) and `WebSite` (writing the files) |
 | `editor` | The web editor's backend: `EditorServer` (HTTP, one-time links, sessions), `EditorApi`, `Documents` |
 | `fare` | Fares: pairs, zones and the formula (`FareCalculator`), `fares.yml` and the generated matrix |
-| `api` | What other plugins may use: `FareApi`, `FareQuote`, `FareQuoteEvent` |
+| `api` | What other plugins may use: `FareApi`, `FareQuote`, `FareQuoteEvent`, `TrainApi`, `NextStop` |
 | `placeholder` | PlaceholderAPI placeholders, loaded only when PlaceholderAPI is installed |
 | `command` | The `/atcs` command tree |
 | `config` | `config.yml` and `messages.yml`, and the upgrader that adds new options to older files |

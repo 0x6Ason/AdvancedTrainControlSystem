@@ -153,8 +153,8 @@ Train lines differ in two ways, as a mainline does from a subway:
 - Their trains stand longer at stations: `control.train-dwell-seconds` (20) instead of
   `control.dwell-seconds` (10), where the station sign gives no time of its own.
 - A stop may name several tracks, `gc:11-18` or `gc:11/12/14`, and each train is given one as it
-  sets off for the station: the first that is free (no train standing there, none given it or sent
-  there), else the one the fewest other trains stand at or are coming to, taking turns when that is
+  sets off for the station: any that is free (no train standing there, none given it or sent
+  there), at random as at a real terminus, else the one the fewest other trains stand at or are coming to, taking turns when that is
   a tie, so trains running close together use the tracks alternately. The train keeps it until it
   has called there.
   Its TrainCarts destination becomes that track (with `control.set-destinations`, so TrainCarts'
@@ -776,6 +776,9 @@ fares.quote("main", "golden-beach").ifPresent(quote -> charge(player, quote.fare
 
 Every quote through the API passes a `FareQuoteEvent`, in which another plugin may change the fare
 (a discount, a daily cap) and say why.
+
+`TrainApi`, from the same place, tells where a train calls next and on which track. A plugin that
+shares track with ATCS trains and sets its own junctions uses it to send them the right way.
 
 ### Automatic fares
 
