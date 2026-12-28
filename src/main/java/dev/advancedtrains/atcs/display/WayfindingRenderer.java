@@ -177,7 +177,7 @@ public final class WayfindingRenderer {
         double baseline = middle - (cap + space + d) / 2 + cap;
         Draw.text(g, side.text(), textX, baseline, font, Color.WHITE);
         double x = atRight ? right - row : left;
-        bulletRow(g, first, x, baseline + space + d / 2, d, gap);
+        bulletRow(g, first, x, baseline + space + d / 2, d, gap, true);
         if (!rest.isEmpty()) {
             Draw.textMiddle(g, rest, x + row - Draw.width(g, small, rest), baseline + space + d / 2, small, SOFT);
         }
@@ -677,8 +677,13 @@ public final class WayfindingRenderer {
     }
 
     private static void bulletRow(Graphics2D g, List<Mark> marks, double x, double middle, double d, double gap) {
+        bulletRow(g, marks, x, middle, d, gap, false);
+    }
+
+    /** @param large true for the small bullets under the name of a track, whose letters fill more of them */
+    private static void bulletRow(Graphics2D g, List<Mark> marks, double x, double middle, double d, double gap, boolean large) {
         for (Mark mark : marks) {
-            x += Draw.bullet(g, mark.badge(), mark.color(), x, middle, d, mark.express()) + gap;
+            x += Draw.bullet(g, mark.badge(), mark.color(), x, middle, d, mark.express(), large) + gap;
         }
     }
 

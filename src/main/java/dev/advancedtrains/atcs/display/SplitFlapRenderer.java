@@ -485,7 +485,7 @@ public final class SplitFlapRenderer {
                         : flapFont(g, key.height());
             }
             flap(g, 0, 0, key.width(), key.height(), key.text(), font, new Color(key.ink(), true),
-                    new Color(key.top(), true), new Color(key.bottom(), true));
+                    new Color(key.top(), true), new Color(key.bottom(), true), key.badge());
             return MapPixels.of(image);
         } finally {
             g.dispose();
@@ -494,7 +494,7 @@ public final class SplitFlapRenderer {
 
     /** An express's line flap: the dark halves, a diamond in the line colour with the badge, the split across. */
     private static void diamondFlap(Graphics2D g, FlapKey key) {
-        flap(g, 0, 0, key.width(), key.height(), "", null, Color.WHITE, new Color(key.top(), true), new Color(key.bottom(), true));
+        flap(g, 0, 0, key.width(), key.height(), "", null, Color.WHITE, new Color(key.top(), true), new Color(key.bottom(), true), true);
         double size = Math.min(key.width(), key.height()) * 1.04;
         double cx = key.width() / 2.0;
         double cy = key.height() / 2.0;
@@ -507,7 +507,7 @@ public final class SplitFlapRenderer {
         g.setColor(new Color(key.diamond(), true));
         g.fill(shape);
         Font font = Draw.of(Fonts.BOLD, Draw.fit(g, Fonts.BOLD, key.text(), size * 0.56, size * 0.6));
-        Draw.inkCentred(g, key.text(), cx, cy, font, new Color(key.ink(), true));
+        Draw.badgeCentred(g, key.text(), cx, cy, font, new Color(key.ink(), true));
         double half = Math.round(key.height() / 2.0);
         g.setColor(SPLIT);
         g.fill(new Rectangle2D.Double(0, half - 0.5, key.width(), Math.max(1, key.height() * 0.05)));
@@ -521,7 +521,7 @@ public final class SplitFlapRenderer {
 
     /** One flap: two halves, the character across both, and the split between them. */
     static void flap(Graphics2D g, double x, double y, double width, double height, String text, @Nullable Font font,
-                     Color ink, Color top, Color bottom) {
+                     Color ink, Color top, Color bottom, boolean badge) {
         double radius = Math.max(1.5, width * 0.14);
         double half = Math.round(height / 2);
         g.setColor(bottom);
@@ -532,7 +532,11 @@ public final class SplitFlapRenderer {
         g.setColor(top.equals(FLAP_TOP) ? FLAP_EDGE : top);
         g.fill(new Rectangle2D.Double(x + radius / 2, y, width - radius, 1));
         if (!text.isEmpty() && font != null) {
-            Draw.inkCentred(g, text, x + width / 2, y + height / 2, font, ink);
+            if (badge) {
+                Draw.badgeCentred(g, text, x + width / 2, y + height / 2, font, ink);
+            } else {
+                Draw.inkCentred(g, text, x + width / 2, y + height / 2, font, ink);
+            }
         }
         g.setColor(SPLIT);
         g.fill(new Rectangle2D.Double(x, y + half - 0.5, width, Math.max(1, height * 0.05)));

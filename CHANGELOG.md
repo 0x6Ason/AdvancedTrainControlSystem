@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.26 (2026-12-28)
+
+### Changed
+
+- The letter in a line's bullet has the size it had before 0.2.25 again. Only the small bullets
+  under the name of a track on signs keep the larger letter.
+
+### Fixed
+
+- A "B" in a bullet or on a line's flap looked pushed to the left: it had the same room on both
+  sides, but its straight stem makes its left side heavier. Letters like it (B, D, E, P, R) are
+  now placed by their weight. Letters that are even and all figures stand where they did.
+
 ## 0.2.25 (2026-12-28)
 
 ### Added

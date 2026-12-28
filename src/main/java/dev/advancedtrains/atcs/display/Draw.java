@@ -202,12 +202,16 @@ final class Draw {
      * on the capitals; a badge of three or more characters becomes a rounded pill.
      */
     static double bullet(Graphics2D g, String text, int rgb, double x, double centreY, double diameter) {
+        return disc(g, text, rgb, x, centreY, diameter, false);
+    }
+
+    private static double disc(Graphics2D g, String text, int rgb, double x, double centreY, double diameter, boolean large) {
         // On whole pixels, so the disc and its letter come out of the map colours the same on every side.
         double d = Math.max(4, Math.round(diameter));
         double left = Math.round(x);
         double top = Math.round(centreY - d / 2);
         double width = d;
-        Font font = of(Fonts.BOLD, d * (text.length() <= 1 ? 0.8 : text.length() == 2 ? 0.62 : 0.5));
+        Font font = of(Fonts.BOLD, d * (text.length() > 2 || !large && text.length() == 2 ? 0.5 : text.length() == 2 ? 0.62 : large ? 0.8 : 0.64));
         if (text.length() > 2) {
             width = Math.round(Math.max(d, width(g, font, text) + d * 0.5));
         }
@@ -227,8 +231,13 @@ final class Draw {
      * colour, as New York marks its expresses. The diamond is as wide as the disc would be.
      */
     static double bullet(Graphics2D g, String text, int rgb, double x, double centreY, double diameter, boolean diamond) {
+        return bullet(g, text, rgb, x, centreY, diameter, diamond, false);
+    }
+
+    /** As above; {@code large} fills more of the bullet with its letter, for small bullets read from afar. */
+    static double bullet(Graphics2D g, String text, int rgb, double x, double centreY, double diameter, boolean diamond, boolean large) {
         if (!diamond || text.length() > 2) {
-            return bullet(g, text, rgb, x, centreY, diameter);
+            return disc(g, text, rgb, x, centreY, diameter, large);
         }
         double d = Math.max(4, Math.round(diameter));
         double left = Math.round(x);
@@ -241,17 +250,18 @@ final class Draw {
         shape.closePath();
         g.setColor(new Color(rgb));
         g.fill(shape);
-        Font font = of(Fonts.BOLD, d * (text.length() <= 1 ? 0.56 : 0.38));
-        double fitted = fit(g, font, text, d * 0.54, font.getSize2D());
+        Font font = of(Fonts.BOLD, d * (text.length() <= 1 ? large ? 0.56 : 0.46 : large ? 0.38 : 0.34));
+        double fitted = fit(g, font, text, d * (large ? 0.54 : 0.5), font.getSize2D());
         badge(g, text, left, top, d, d, of(Fonts.BOLD, fitted), on(rgb));
         return d;
     }
 
     /**
      * The letters of a bullet, in the middle of the box at (left, top) to the pixel: their ink is
-     * drawn out or in by less than a pixel each way so that it covers whole pixels with the same
-     * number left over on either side. Set at fractions of a pixel, a letter in a small bullet
-     * comes out of the map colours with one soft edge and looks pushed to one side.
+     * drawn out or in by less than a pixel each way so that it covers whole pixels. Set at
+     * fractions of a pixel, a letter in a small bullet comes out of the map colours with one soft
+     * edge and looks pushed to one side. A letter that {@link #lean leans} left stands as much
+     * further right; any other has the same room on either side.
      */
     private static void badge(Graphics2D g, String text, double left, double top, double width, double height, Font font, Color color) {
         if (text.isEmpty()) {
@@ -263,14 +273,82 @@ final class Draw {
         if (ink.getWidth() <= 0 || cap <= 0) {
             return;
         }
-        double inkWidth = even(ink.getWidth(), width);
         double inkHeight = even(cap, height);
+        double lean = lean(text) * cap;
+        double inkWidth = even(ink.getWidth(), width);
+        double inkLeft = (width - inkWidth) / 2;
+        if (lean < 0) {
+            // The whole width and place that bring the letter's weight nearest to the middle.
+            double best = Double.MAX_VALUE;
+            for (double wide = Math.max(1, Math.floor(ink.getWidth())); wide <= Math.ceil(ink.getWidth()); wide++) {
+                double from = Math.round((width - wide) / 2 - lean);
+                double off = Math.abs(from + wide / 2 + lean - width / 2) + 0.25 * Math.abs(wide - ink.getWidth());
+                if (off < best) {
+                    best = off;
+                    inkWidth = wide;
+                    inkLeft = from;
+                }
+            }
+        }
         java.awt.geom.AffineTransform place = new java.awt.geom.AffineTransform();
-        place.translate(left + (width - inkWidth) / 2, top + (height + inkHeight) / 2);
+        place.translate(left + inkLeft, top + (height + inkHeight) / 2);
         place.scale(inkWidth / ink.getWidth(), inkHeight / cap);
         place.translate(-ink.getX(), 0);
         g.setColor(color);
         g.fill(place.createTransformedShape(glyphs.getOutline()));
+    }
+
+    private static final java.util.Map<String, Double> LEANS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * How far the weight of a badge lies left of the middle of its ink, as a negative part of the
+     * height of a capital: a "B" has a straight stem on its left and is round on its right, so with
+     * the same room on both sides it looks pushed to the left. 0 for letters that are even, for
+     * figures, and for badges of several characters.
+     */
+    static double lean(String text) {
+        return text.length() != 1 || !Character.isLetter(text.charAt(0)) ? 0 : LEANS.computeIfAbsent(text, Draw::weighed);
+    }
+
+    private static double weighed(String letter) {
+        Font font = of(Fonts.BOLD, 1000);
+        java.awt.font.FontRenderContext plain = new java.awt.font.FontRenderContext(null, true, true);
+        java.awt.font.GlyphVector glyphs = font.createGlyphVector(plain, letter);
+        java.awt.geom.Rectangle2D ink = glyphs.getVisualBounds();
+        double height = font.createGlyphVector(plain, "H").getVisualBounds().getHeight();
+        if (ink.getWidth() <= 0 || height <= 0) {
+            return 0;
+        }
+        // The centre of the area inside the outline; the holes run the other way round and take theirs off.
+        double area = 0;
+        double moment = 0;
+        double[] point = new double[6];
+        double startX = 0;
+        double startY = 0;
+        double lastX = 0;
+        double lastY = 0;
+        for (java.awt.geom.PathIterator path = glyphs.getOutline().getPathIterator(null, 0.5); !path.isDone(); path.next()) {
+            int kind = path.currentSegment(point);
+            double nextX = kind == java.awt.geom.PathIterator.SEG_CLOSE ? startX : point[0];
+            double nextY = kind == java.awt.geom.PathIterator.SEG_CLOSE ? startY : point[1];
+            if (kind == java.awt.geom.PathIterator.SEG_MOVETO) {
+                startX = nextX;
+                startY = nextY;
+            } else {
+                double cross = lastX * nextY - nextX * lastY;
+                area += cross;
+                moment += cross * (lastX + nextX) / 3;
+            }
+            lastX = nextX;
+            lastY = nextY;
+        }
+        double off = area == 0 ? 0 : (moment / area - ink.getCenterX()) / height;
+        return off < -0.02 ? Math.max(-0.1, off) : 0;
+    }
+
+    /** One line's badge as {@link #inkCentred}, a letter that {@link #lean leans} left as much further right. */
+    static void badgeCentred(Graphics2D g, String text, double centre, double middle, Font font, Color color) {
+        inkCentred(g, text, centre - lean(text) * cap(g, font), middle, font, color);
     }
 
     /** The whole number nearest to {@code size} that leaves the same whole number of pixels on both sides of {@code box}. */

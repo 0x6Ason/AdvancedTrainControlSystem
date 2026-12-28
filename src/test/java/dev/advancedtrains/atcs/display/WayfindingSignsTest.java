@@ -350,33 +350,46 @@ class WayfindingSignsTest {
         assertNull(DisplayService.countdown(from.apply("4"), b, network, false).platform());
     }
 
-    /** The letter of a bullet has the same room left and right, and above and below, at every size and in every shape. */
+    /**
+     * The letter of a bullet has the same room above and below, and left and right; a "B", whose
+     * weight lies on its left, stands so that the weight is in the middle, a little further right.
+     */
     @Test
     void lettersStandInTheMiddleOfTheirBullets() {
-        for (boolean diamond : new boolean[] {false, true}) {
-            for (String letter : List.of("B", "S", "7", "1", "M", "10")) {
-                for (int d = 20; d <= 64; d++) {
-                    BufferedImage image = Draw.canvas(d, d, java.awt.Color.BLACK);
-                    java.awt.Graphics2D g = Draw.graphics(image);
-                    Draw.bullet(g, letter, 0x283593, 0, d / 2.0, d, diamond);
-                    g.dispose();
-                    int left = d, right = -1, top = d, bottom = -1;
-                    for (int y = 0; y < d; y++) {
-                        for (int x = 0; x < d; x++) {
-                            if ((image.getRGB(x, y) >> 16 & 0xFF) > 0x70) {
-                                left = Math.min(left, x);
-                                right = Math.max(right, x);
-                                top = Math.min(top, y);
-                                bottom = Math.max(bottom, y);
+        for (boolean large : new boolean[] {false, true}) {
+            for (boolean diamond : new boolean[] {false, true}) {
+                for (String letter : List.of("B", "S", "7", "1", "5", "A", "N", "M", "10")) {
+                    for (int d = 20; d <= 64; d++) {
+                        BufferedImage image = Draw.canvas(d, d, java.awt.Color.BLACK);
+                        java.awt.Graphics2D g = Draw.graphics(image);
+                        Draw.bullet(g, letter, 0x283593, 0, d / 2.0, d, diamond, large);
+                        g.dispose();
+                        int left = d, right = -1, top = d, bottom = -1;
+                        double weight = 0, moment = 0;
+                        for (int y = 0; y < d; y++) {
+                            for (int x = 0; x < d; x++) {
+                                double ink = Math.max(0, ((image.getRGB(x, y) >> 16 & 0xFF) - 0x28) / (255.0 - 0x28));
+                                weight += ink;
+                                moment += ink * (x + 0.5);
+                                if (ink > 0.33) {
+                                    left = Math.min(left, x);
+                                    right = Math.max(right, x);
+                                    top = Math.min(top, y);
+                                    bottom = Math.max(bottom, y);
+                                }
                             }
                         }
-                    }
-                    String where = letter + " at " + d + (diamond ? " diamond" : "") + ": " + left + " " + (d - 1 - right) + " " + top + " " + (d - 1 - bottom);
-                    assertTrue(Math.abs(left - (d - 1 - right)) <= 1 && Math.abs(top - (d - 1 - bottom)) <= 1, where);
-                    if (letter.equals("B")) {
-                        assertEquals(left, d - 1 - right, where);
-                        assertEquals(top, d - 1 - bottom, where);
-                        assertTrue(bottom - top + 1 >= d * (diamond ? 0.36 : 0.52), "large enough to read: " + where);
+                        int after = d - 1 - right;
+                        String where = letter + " at " + d + (diamond ? " diamond" : "") + (large ? " large" : "") + ": " + left + " " + after + " " + top + " " + (d - 1 - bottom);
+                        assertTrue(Math.abs(top - (d - 1 - bottom)) <= 1, where);
+                        if (letter.equals("B")) {
+                            assertEquals(top, d - 1 - bottom, where);
+                            assertTrue(left >= after && left - after <= 1 + d * 0.04, where);
+                            assertEquals(d / 2.0, moment / weight, 0.5, "weight in the middle: " + where);
+                            assertTrue(bottom - top + 1 >= d * (diamond ? large ? 0.36 : 0.28 : large ? 0.52 : 0.4), "large enough to read: " + where);
+                        } else {
+                            assertTrue(Math.abs(left - after) <= 1, where);
+                        }
                     }
                 }
             }
