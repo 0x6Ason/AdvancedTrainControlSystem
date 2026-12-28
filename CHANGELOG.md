@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.24 (2026-12-28)
+
+### Fixed
+
+- Reloading the plugin while trains run no longer ends the trips of trains between two stops. Such
+  a train had no service until its next stop, and a plugin asking for its next stop was told the
+  first one of its service, so it could be sent back at a junction. Trips, given tracks and orders
+  to run through a station are now written down when ATCS stops and taken up when it starts.
+
 ## 0.2.23 (2026-12-28)
 
 ### Changed

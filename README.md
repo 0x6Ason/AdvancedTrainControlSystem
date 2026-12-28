@@ -594,7 +594,7 @@ All in `plugins/AdvancedTrainControlSystem/`:
 | `data/timings.yml`, `data/track-paths.yml`, `data/trips.yml`, `data/eta-samples.yml` | Learned travel times, recorded track, observed trips and scored estimates; safe to delete |
 | `data/map-layout.yml` | The website diagram's saved cells, so the layout stays put; safe to delete |
 | `data/events.log` | Every arrival, departure, hold and service change, one JSON line each, rotated at `logging.max-megabytes` |
-| `data/dispatch-state.yml` | Which train is in each block and the dispatcher's holds, written when ATCS stops and read once when it starts |
+| `data/dispatch-state.yml` | Which train is in each block, the dispatcher's holds and the trips of trains between two stops, written when ATCS stops and read once when it starts |
 | `history/` | The last 25 versions of `network.yml`, for `/atcs undo` |
 | `logos/` | Your own pictures for stations and lines (`<station>.png`, `line-<id>.png`) |
 | `exports/` | Pictures saved by `/atcs display export` |

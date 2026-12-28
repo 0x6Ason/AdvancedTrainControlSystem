@@ -97,6 +97,8 @@ import java.util.stream.Collectors;
  * up to date, and persists learned timings. Main thread only.
  */
 public final class RailwayRuntime implements TrainApi {
+    /** After a pause no longer than this the time a train takes to its next stop is still a measurement. */
+    private static final Duration TIMED_GAP = Duration.ofSeconds(30);
     private static final Duration JOURNEY_EXPIRY = Duration.ofMinutes(30);
 
     private final Plugin plugin;
@@ -2412,22 +2414,101 @@ public final class RailwayRuntime implements TrainApi {
                 "since", occupancy.since().toString())));
         List<Map<String, Object>> held = new ArrayList<>();
         control.manualHolds().forEach((train, reason) -> held.add(Map.of("train", train, "reason", reason)));
+        List<Map<String, Object>> trips = new ArrayList<>();
+        for (JourneyTracker.Running running : tracker.running()) {
+            Map<String, Object> trip = new java.util.LinkedHashMap<>();
+            trip.put("train", running.trainId());
+            trip.put("service", running.service().toString());
+            putText(trip, "resolved", running.resolved());
+            trip.put("completed", running.completed());
+            trip.put("index", running.lastIndex());
+            putText(trip, "platform", running.lastPlatform());
+            putText(trip, "station", running.lastStation());
+            putText(trip, "departed", running.departedAt());
+            putText(trip, "timed-from", running.segmentStart());
+            trip.put("at-start", running.startPending());
+            trip.put("skips", List.copyOf(running.skips()));
+            putText(trip, "track", givenTracks.get(running.trainId()));
+            trips.add(trip);
+        }
         try {
-            if (inside.isEmpty() && held.isEmpty()) {
+            if (inside.isEmpty() && held.isEmpty() && trips.isEmpty()) {
                 Files.deleteIfExists(dispatchFile);
                 return;
             }
             YamlConfiguration yaml = new YamlConfiguration();
-            yaml.options().setHeader(List.of("Blocks and dispatcher holds when ATCS stopped; read once when it starts again."));
+            yaml.options().setHeader(List.of("Blocks, dispatcher holds and trains between two stops when ATCS stopped; read once when it starts again."));
+            yaml.set("saved", clock.instant().toString());
             yaml.set("blocks", inside);
             yaml.set("holds", held);
+            yaml.set("trips", trips);
             Files2.writeAtomically(dispatchFile, yaml.saveToString());
         } catch (IOException exception) {
             logger.log(Level.WARNING, "Could not save " + dispatchFile.getFileName(), exception);
         }
     }
 
-    /** Takes back the blocks and holds of trains that are still there, once; see {@link #saveDispatchState}. */
+    private static void putText(Map<String, Object> map, String key, @Nullable Object value) {
+        if (value != null) {
+            map.put(key, value.toString());
+        }
+    }
+
+    private static @Nullable String text(Map<?, ?> map, String key) {
+        Object value = map.get(key);
+        return value == null ? null : value.toString();
+    }
+
+    private static @Nullable Instant instant(Map<?, ?> map, String key) {
+        String value = text(map, key);
+        try {
+            return value == null ? null : Instant.parse(value);
+        } catch (java.time.format.DateTimeParseException exception) {
+            return null;
+        }
+    }
+
+    /**
+     * Takes up the trips of trains that were between two stops. Without this a train is on no trip until its next stop,
+     * and whoever asks for its next stop at a junction is told the first one of its service, back where it came from.
+     */
+    private void loadTrips(YamlConfiguration yaml) {
+        Instant now = clock.instant();
+        Instant saved = instant(Map.of("saved", yaml.getString("saved", "")), "saved");
+        boolean timed = saved != null && Duration.between(saved, now).compareTo(TIMED_GAP) < 0;
+        Network network = store.network();
+        int taken = 0;
+        for (Map<?, ?> entry : yaml.getMapList("trips")) {
+            String train = text(entry, "train");
+            String service = text(entry, "service");
+            if (train == null || service == null || !trains.nameTaken(train)) {
+                continue;
+            }
+            try {
+                String resolved = text(entry, "resolved");
+                String platform = text(entry, "platform");
+                Set<String> skips = entry.get("skips") instanceof List<?> list ? list.stream().map(String::valueOf).collect(Collectors.toSet()) : Set.of();
+                JourneyTracker.Running running = new JourneyTracker.Running(train, ServiceKey.parse(service), resolved == null ? null : ServiceKey.parse(resolved),
+                        Boolean.parseBoolean(text(entry, "completed")), entry.get("index") instanceof Number index ? index.intValue() : -1,
+                        platform == null ? null : PlatformRef.parse(platform), text(entry, "station"), instant(entry, "departed"),
+                        timed ? instant(entry, "timed-from") : null, Boolean.parseBoolean(text(entry, "at-start")), skips);
+                if (tracker.resume(running, network, now)) {
+                    taken++;
+                    String track = text(entry, "track");
+                    if (track != null) {
+                        givenTracks.put(train, PlatformRef.parse(track));
+                    }
+                }
+            } catch (IllegalArgumentException exception) {
+                logger.warning("Could not take up the trip of " + train + ": " + exception.getMessage());
+            }
+        }
+        if (taken > 0) {
+            logger.info("Took up the trips of " + taken + " train(s) between two stops");
+        }
+    }
+
+    /** Takes back the blocks, holds and trips of trains that are still there, once; see {@link #saveDispatchState}. */
     private void loadDispatchState() {
         if (!Files.exists(dispatchFile)) {
             return;
@@ -2454,6 +2535,7 @@ public final class RailwayRuntime implements TrainApi {
                 control.holdByHand(train.toString(), reason == null ? "" : reason.toString());
             }
         }
+        loadTrips(yaml);
         try {
             Files.delete(dispatchFile);
         } catch (IOException exception) {

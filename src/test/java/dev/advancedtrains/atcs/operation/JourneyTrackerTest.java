@@ -447,4 +447,55 @@ class JourneyTrackerTest {
                 A, network).isEmpty());
         assertEquals(JourneyPhase.COMPLETED, tracker.snapshot(TRAIN).orElseThrow().phase());
     }
+
+    /** What a new tracker makes of the trains the old one had between two stops. */
+    private JourneyTracker restarted(Network network) {
+        JourneyTracker next = new JourneyTracker();
+        for (JourneyTracker.Running running : tracker.running()) {
+            assertTrue(next.resume(running, network, now));
+        }
+        return next;
+    }
+
+    @Test
+    void aTrainBetweenTwoStopsKeepsItsTripOverAReload() {
+        Network network = network(3, service("a/north", "s1", "s2", "s3"));
+        enter("s1", A, network);
+        assertTrue(tracker.running().isEmpty(), "at a stop it is stopped afresh");
+        leave("s1", A, network);
+        advance(10);
+        JourneyTracker next = restarted(network);
+        JourneySnapshot taken = next.snapshot(TRAIN).orElseThrow();
+        assertEquals(A, taken.service());
+        assertEquals(JourneyPhase.IN_TRANSIT, taken.phase());
+        assertEquals(1, taken.nextCallingIndex(network.service(A).orElseThrow()), "still on its way to s2, not back to s1");
+        advance(20);
+        Arrived arrived = only(next.observe(StopObservation.enter(TRAIN, platform("s2"), trigger("s2"), now), A, network), Arrived.class);
+        assertEquals(Duration.ofSeconds(30), arrived.travelTime(), "timed over the reload");
+        assertTrue(!next.resume(tracker.running().getFirst(), network, now), "followed already");
+    }
+
+    @Test
+    void aTrainThatChangedItsServiceAtTheTerminusKeepsTheNewOneOverAReload() {
+        Network network = network(3, service("a/north", "s1:2", "s2:2", "s3:2").withContinuesAs(B), service("a/south", "s3:1", "s2:1", "s1:1"));
+        enter("s3", "2", A, network);
+        leave("s3", "2", A, network);
+        assertEquals(B, tracker.running().getFirst().service());
+        JourneyTracker next = restarted(network);
+        assertEquals(0, next.snapshot(TRAIN).orElseThrow().nextCallingIndex(network.service(B).orElseThrow()), "the other platform here");
+        advance(5);
+        Arrived arrived = only(next.observe(StopObservation.enter(TRAIN, new PlatformRef("s3", "1"), trigger("s3", "1"), now), A, network), Arrived.class);
+        assertEquals(B, arrived.service(), "its tags still name the first service");
+    }
+
+    @Test
+    void aTripIsPlacedAnewWhenItsStopsWereEditedMeanwhile() {
+        enter("s1", A, network(3, service("a/north", "s1", "s2", "s3")));
+        leave("s1", A, network(3, service("a/north", "s1", "s2", "s3")));
+        Network edited = network(3, service("a/north", "s3", "s1", "s2"));
+        JourneySnapshot taken = restarted(edited).snapshot(TRAIN).orElseThrow();
+        assertEquals(1, taken.lastIndex());
+        assertEquals(2, taken.nextCallingIndex(edited.service(A).orElseThrow()));
+        assertTrue(!new JourneyTracker().resume(tracker.running().getFirst(), network(3, service("a/south", "s3", "s1")), now), "its service is gone");
+    }
 }

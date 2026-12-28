@@ -793,6 +793,35 @@ class RuntimeStressTest {
         runtime.stop();
     }
 
+    /** Reloading the plugin must not send a train on its way back to the first stop of its service. */
+    @Test
+    void aTrainOnItsWayKeepsItsNextStopAndTrackWhenThePluginIsReloaded() throws Exception {
+        ServiceKey key = ServiceKey.parse("r/in");
+        Network line = network(4, service("r/in", "s1:1", "s2:1", "s3:1/2/3/4", "s4:1"));
+        start(line);
+        route(key, 0, point(100, 4), point(200, 4));
+        route(key, 1, point(200, 4), point(300, 4));
+        runtime.chooseTracks(free -> 2);
+        FakeTrain train = new FakeTrain("T", network.service(key).orElseThrow(), 200, 4);
+        trains.add(train);
+        runtime.assign(train, key);
+        arrive(train, 1, "");
+        clock.set(T0.plusSeconds(20));
+        depart(train);
+        dev.advancedtrains.atcs.api.NextStop before = runtime.nextStop("T").orElseThrow();
+        assertTrue(before.stationId().equals("s3") && "3".equals(before.platformId()), "on its way: " + before);
+        runtime.stop();
+
+        clock.set(T0.plusSeconds(28));
+        start(line);
+        runtime.chooseTracks(free -> {
+            throw new AssertionError("a track it was given is not given again");
+        });
+        assertTrue(before.equals(runtime.nextStop("T").orElseThrow()), "still: " + runtime.nextStop("T"));
+        assertTrue(!java.nio.file.Files.exists(folder.resolve("data").resolve("dispatch-state.yml")), "read once");
+        runtime.stop();
+    }
+
     /** The signs right behind a terminus are reached before the train's last cart has left the stop. */
     @Test
     void aTrainAtItsTerminusAlreadyKnowsTheFirstStopOfItsWayBack() throws Exception {

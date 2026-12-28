@@ -193,6 +193,60 @@ public final class JourneyTracker {
         journeys.remove(trainId);
     }
 
+    /**
+     * A train between two stops, as it is written down when ATCS stops and taken up again when it starts.
+     *
+     * @param resolved the service its tags and the match rules gave it, which it may have changed at a terminus since
+     */
+    public record Running(String trainId, ServiceKey service, @Nullable ServiceKey resolved, boolean completed, int lastIndex,
+                          @Nullable PlatformRef lastPlatform, @Nullable String lastStation, @Nullable Instant departedAt,
+                          @Nullable Instant segmentStart, boolean startPending, Set<String> skips) {
+    }
+
+    /** The trains between two stops. One that stands at a stop is stopped there afresh by the next ATCS. */
+    public List<Running> running() {
+        List<Running> result = new ArrayList<>();
+        for (Journey journey : journeys.values()) {
+            if (journey.service != null && (journey.phase == JourneyPhase.IN_TRANSIT || journey.phase == JourneyPhase.COMPLETED)) {
+                result.add(new Running(journey.trainId, journey.service, journey.lastResolved, journey.phase == JourneyPhase.COMPLETED, journey.lastIndex,
+                        journey.lastPlatform, journey.lastDepartedStation, journey.departedAt, journey.segmentStart, journey.startPending,
+                        Set.copyOf(journey.skipStations)));
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Takes up a trip where it was, so that the train is still on its way to the same stop. Returns whether it could: not
+     * when the train is followed already or its service is gone.
+     */
+    public boolean resume(Running running, Network network, Instant at) {
+        Service service = service(network, running.service());
+        if (service == null || journeys.containsKey(running.trainId())) {
+            return false;
+        }
+        Journey journey = new Journey(running.trainId());
+        journey.service = running.service();
+        journey.lastResolved = running.resolved();
+        journey.phase = running.completed() ? JourneyPhase.COMPLETED : JourneyPhase.IN_TRANSIT;
+        journey.lastIndex = running.lastIndex();
+        journey.lastPlatform = running.lastPlatform();
+        journey.lastDepartedStation = running.lastStation();
+        journey.departedAt = running.departedAt();
+        journey.segmentStart = running.segmentStart();
+        journey.startPending = running.startPending();
+        journey.skipStations.addAll(running.skips());
+        journey.lastSeen = at;
+        boolean there = running.lastIndex() >= 0 && running.lastIndex() < service.size()
+                && service.stop(running.lastIndex()).stationId().equals(running.lastStation());
+        if (!there && !(running.startPending() && running.lastIndex() < service.size())) {
+            // The stops were edited in the meantime.
+            relocate(journey, service);
+        }
+        journeys.put(journey.trainId, journey);
+        return true;
+    }
+
     /** Follows a train that was renamed. */
     public void rename(String from, String to) {
         Journey journey = journeys.remove(from);
