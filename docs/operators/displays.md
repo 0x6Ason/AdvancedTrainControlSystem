@@ -62,6 +62,11 @@ Hong Kong style is dark on white over a band of the line colours, each part name
 Text after the station (and the style) is a smaller line under the name. A `logos/<station>.png`
 of yours is shown instead, with the name under it.
 
+**Track signs** - `/atcs display sign <station> <platform...>` hangs a New York style sign to one or
+two tracks. At a station where a train line may come in at any of several tracks, it shows the
+track's name large with the bullets of its lines small under it, and there is room for many lines;
+which track the next train has, and where it goes, is on the departure board.
+
 **Map** - the network drawn along the recorded track, north up, scaled to fit the frames, with
 interchanges and termini named and the station you give marked in red. `/atcs map` hands out the
 same picture as a map item that shows where its holder is; every copy shares one map.
