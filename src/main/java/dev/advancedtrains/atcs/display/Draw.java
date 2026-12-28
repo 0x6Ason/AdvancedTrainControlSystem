@@ -278,7 +278,7 @@ final class Draw {
         double inkWidth = even(ink.getWidth(), width);
         double inkLeft = (width - inkWidth) / 2;
         if (lean < 0) {
-            // The whole width and place that bring the letter's weight nearest to the middle.
+            // The whole width and place that bring the letter nearest to where it looks centred.
             double best = Double.MAX_VALUE;
             for (double wide = Math.max(1, Math.floor(ink.getWidth())); wide <= Math.ceil(ink.getWidth()); wide++) {
                 double from = Math.round((width - wide) / 2 - lean);
@@ -301,9 +301,10 @@ final class Draw {
     private static final java.util.Map<String, Double> LEANS = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
-     * How far the weight of a badge lies left of the middle of its ink, as a negative part of the
+     * How far a badge looks to lie left of the middle of its ink, as a negative part of the
      * height of a capital: a "B" has a straight stem on its left and is round on its right, so with
-     * the same room on both sides it looks pushed to the left. 0 for letters that are even, for
+     * the same room on both sides it looks pushed to the left. It looks so by more than its weight
+     * alone, as the corners of the stem also come nearest to the rim. 0 for letters that are even, for
      * figures, and for badges of several characters.
      */
     static double lean(String text) {
@@ -343,7 +344,7 @@ final class Draw {
             lastY = nextY;
         }
         double off = area == 0 ? 0 : (moment / area - ink.getCenterX()) / height;
-        return off < -0.02 ? Math.max(-0.1, off) : 0;
+        return off < -0.02 ? Math.max(-0.1, off * 1.4) : 0;
     }
 
     /** One line's badge as {@link #inkCentred}, a letter that {@link #lean leans} left as much further right. */

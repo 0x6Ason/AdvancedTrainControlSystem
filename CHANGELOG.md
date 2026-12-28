@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.27 (2026-12-28)
+
+### Fixed
+
+- A "B" in a bullet still looked a little to the left on small signs. Letters with a straight stem
+  on their left now stand as far right as they need to look centred.
+
 ## 0.2.26 (2026-12-28)
 
 ### Changed

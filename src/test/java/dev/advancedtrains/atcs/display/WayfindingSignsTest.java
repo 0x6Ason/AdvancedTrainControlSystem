@@ -352,7 +352,7 @@ class WayfindingSignsTest {
 
     /**
      * The letter of a bullet has the same room above and below, and left and right; a "B", whose
-     * weight lies on its left, stands so that the weight is in the middle, a little further right.
+     * weight lies on its left, stands further right, its weight in the middle or just past it.
      */
     @Test
     void lettersStandInTheMiddleOfTheirBullets() {
@@ -384,8 +384,9 @@ class WayfindingSignsTest {
                         assertTrue(Math.abs(top - (d - 1 - bottom)) <= 1, where);
                         if (letter.equals("B")) {
                             assertEquals(top, d - 1 - bottom, where);
-                            assertTrue(left >= after && left - after <= 1 + d * 0.04, where);
-                            assertEquals(d / 2.0, moment / weight, 0.5, "weight in the middle: " + where);
+                            assertTrue(left > after && left - after <= 1 + d * 0.06, where);
+                            double past = moment / weight - d / 2.0;
+                            assertTrue(past > -0.3 && past < 0.35 + d * 0.01, "weight in the middle or just past it: " + past + " " + where);
                             assertTrue(bottom - top + 1 >= d * (diamond ? large ? 0.36 : 0.28 : large ? 0.52 : 0.4), "large enough to read: " + where);
                         } else {
                             assertTrue(Math.abs(left - after) <= 1, where);
