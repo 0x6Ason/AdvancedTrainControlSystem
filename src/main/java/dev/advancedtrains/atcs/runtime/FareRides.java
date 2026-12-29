@@ -18,6 +18,11 @@ import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.bukkit.Location;
 import org.bukkit.Server;
+import org.bukkit.Tag;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -45,6 +50,8 @@ import java.util.logging.Logger;
 public final class FareRides {
     /** Someone who gets off this few blocks after a stop is taken to have got off at it. */
     private static final double AT_THE_STOP = 24;
+    /** Slower than this, in blocks per tick, a train stands. */
+    private static final double STANDING = 0.01;
 
     /** How far along the track from a stop to the next a place is, in blocks. */
     @FunctionalInterface
@@ -64,6 +71,8 @@ public final class FareRides {
     private final Logger logger;
     /** Where riders were a moment ago: when they are found to have got off, they may be anywhere. */
     private final Map<UUID, Location> places = new HashMap<>();
+    /** The stop each rider was last found able to pay on from. */
+    private final Map<UUID, String> looked = new HashMap<>();
     private @Nullable BukkitTask task;
 
     /**
@@ -124,17 +133,10 @@ public final class FareRides {
             return true;
         }
         try {
-            int start = start(train.name(), service);
-            if (start >= 0 && service.nextCallingIndex(start) < 0 && service.continuesAs() != null) {
-                // At the end of its line: what the player pays for is the trip the train makes next.
-                Service next = networks.get().service(service.continuesAs()).orElse(null);
-                if (next != null && next.stop(0).stationId().equals(service.stop(start).stationId())) {
-                    service = next;
-                    start = 0;
-                }
-            }
-            RideBilling.Refusal refusal = start < 0 ? billing.admission(player.getUniqueId(), service.key().lineId(), clock.millis())
-                    : billing.admission(player.getUniqueId(), service, start, clock.millis());
+            Trip trip = tripFrom(train.name(), service);
+            RideBilling.Refusal refusal = trip == null
+                    ? billing.admission(player.getUniqueId(), service.key().lineId(), clock.millis())
+                    : billing.admission(player.getUniqueId(), trip.service(), trip.index(), clock.millis());
             if (refusal == null) {
                 return true;
             }
@@ -172,6 +174,91 @@ public final class FareRides {
                         Placeholder.unparsed("from", networks.get().stationName(ride.origin()))));
             }
         });
+    }
+
+    /** What a train does next: the trip it makes, and the stop of it the train is at. */
+    private record Trip(Service service, int index) {
+    }
+
+    /** The trip a rider aboard now pays for next; at the end of a line the one the train goes back on. */
+    private @Nullable Trip tripFrom(String train, Service service) {
+        int start = start(train, service);
+        if (start < 0) {
+            return null;
+        }
+        if (service.nextCallingIndex(start) < 0 && service.continuesAs() != null) {
+            Service next = networks.get().service(service.continuesAs()).orElse(null);
+            if (next != null && next.stop(0).stationId().equals(service.stop(start).stationId())) {
+                return new Trip(next, 0);
+            }
+        }
+        return new Trip(service, start);
+    }
+
+    /**
+     * Puts a rider off a train that stands at a stop when they cannot pay for the way to the next one: people may
+     * ride on for as long as they like, but not on money they do not have. Looked at once for every stop.
+     */
+    private void rideOn(TrainHandle train, Player player) {
+        UUID id = player.getUniqueId();
+        BillingLedger.Ride ride = billing.ride(id).orElse(null);
+        JourneySnapshot journey = journeys.apply(train.name()).orElse(null);
+        if (ride == null || journey == null || journey.phase() != JourneyPhase.AT_STOP || train.speed() > STANDING) {
+            return;
+        }
+        String stop = ride.id() + "@" + ride.visitAt();
+        if (stop.equals(looked.put(id, stop))) {
+            return;
+        }
+        Trip trip = service(train.name()).map(service -> tripFrom(train.name(), service)).orElse(null);
+        RideBilling.Refusal refusal = trip == null ? null : billing.onward(id, trip.service(), trip.index());
+        if (refusal == null) {
+            return;
+        }
+        String next = trip.service().stop(trip.service().nextCallingIndex(trip.index())).stationId();
+        send(player, refusal.reason() == RideBilling.Reason.DEBT ? "fare.refused-debt" : "fare.put-off",
+                Placeholder.unparsed("fare", format(refusal.currency(), refusal.amount())),
+                Placeholder.unparsed("to", networks.get().stationName(next)));
+        Location platform = platform(player);
+        player.leaveVehicle();
+        if (platform != null) {
+            // TrainCarts sets them down on the rails first.
+            plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+                if (player.isOnline() && !player.isInsideVehicle()) {
+                    player.teleport(platform);
+                }
+            }, 2L);
+        }
+    }
+
+    /** Where on the platform beside their cart a rider can stand, looking the way they look now. */
+    private static @Nullable Location platform(Player player) {
+        Entity cart = player;
+        while (cart.getVehicle() != null) {
+            cart = cart.getVehicle();
+        }
+        Block rail = cart.getLocation().getBlock();
+        for (int down = 0; down < 2 && !Tag.RAILS.isTagged(rail.getType()); down++) {
+            rail = rail.getRelative(BlockFace.DOWN);
+        }
+        if (!Tag.RAILS.isTagged(rail.getType())) {
+            return null;
+        }
+        World world = rail.getWorld();
+        PlatformSpot.Spot spot = PlatformSpot.beside(rail.getX(), rail.getY(), rail.getZ(), (x, y, z) ->
+                clear(world.getBlockAt(x, y, z)) && clear(world.getBlockAt(x, y + 1, z)) && ground(world.getBlockAt(x, y - 1, z)));
+        return spot == null ? null : new Location(world, spot.x() + 0.5, spot.y(), spot.z() + 0.5,
+                player.getLocation().getYaw(), player.getLocation().getPitch());
+    }
+
+    private static boolean clear(Block block) {
+        return (block.isPassable() || Tag.WOOL_CARPETS.isTagged(block.getType())) && !block.isLiquid()
+                && !Tag.RAILS.isTagged(block.getType());
+    }
+
+    private static boolean ground(Block block) {
+        return !block.isPassable() && !Tag.WOOL_CARPETS.isTagged(block.getType()) && !Tag.FENCES.isTagged(block.getType())
+                && !Tag.WALLS.isTagged(block.getType());
     }
 
     /** The stop a ride boarded now begins at: the last one reached, or before the first one the next. */
@@ -224,11 +311,14 @@ public final class FareRides {
     public void journeyEvent(String train, JourneyEvent event, Network network) {
         switch (event) {
             case JourneyEvent.Arrived arrived -> network.service(arrived.service())
-                    .ifPresent(service -> billing.visit(train, service, arrived.stopIndex(), arrived.at().toEpochMilli()));
+                    .ifPresent(service -> run("bring riders along", () ->
+                            billing.visit(train, service, arrived.stopIndex(), arrived.at().toEpochMilli())));
             case JourneyEvent.Passed passed when passed.stopIndex() >= 0 -> network.service(passed.service())
-                    .ifPresent(service -> billing.visit(train, service, passed.stopIndex(), passed.at().toEpochMilli()));
+                    .ifPresent(service -> run("bring riders along", () ->
+                            billing.visit(train, service, passed.stopIndex(), passed.at().toEpochMilli())));
             case JourneyEvent.ServiceChanged changed when changed.to() != null -> network.service(changed.to())
-                    .ifPresent(service -> billing.serviceChanged(train, service, changed.at().toEpochMilli()));
+                    .ifPresent(service -> run("bring riders along", () ->
+                            billing.serviceChanged(train, service, changed.at().toEpochMilli())));
             default -> {
             }
         }
@@ -256,6 +346,7 @@ public final class FareRides {
                 if (billing.ride(player.getUniqueId()).map(ride -> !train.name().equals(ride.train())).orElse(true)) {
                     boarded(train, player);
                 }
+                run("see whether " + player.getName() + " can ride on", () -> rideOn(train, player));
             });
         }
         for (BillingLedger.Ride ride : billing.rides()) {
@@ -271,6 +362,7 @@ public final class FareRides {
             }
         }
         places.keySet().retainAll(riding.keySet());
+        looked.keySet().retainAll(riding.keySet());
         riding.keySet().forEach(id -> {
             Player player = plugin.getServer().getPlayer(id);
             if (player != null) {

@@ -290,6 +290,59 @@ class RideBillingTest {
     }
 
     @Test
+    void aRiderStaysOnOnlyWhileTheMoneyLasts() throws IOException {
+        table = table.withLineFare("a", new FareTable.LineFare(10, 1));
+        wallet.balances.put(ALICE, 20.0);
+        RideBilling billing = billing(0);
+        assertNull(billing.onward(ALICE, east, 0), "someone without a ride is no concern of it");
+        ride(billing, "t1", east, 0, 0);
+        assertNull(billing.onward(ALICE, east, 0), "16 for the first stop");
+        ride(billing, "t1", east, 0, 0, 1);
+        assertNull(billing.onward(ALICE, east, 1), "20 for two");
+        ride(billing, "t1", east, 0, 0, 2);
+        RideBilling.Refusal refusal = billing.onward(ALICE, east, 2);
+        assertEquals(RideBilling.Reason.BALANCE, refusal.reason());
+        assertEquals(24.0, refusal.amount(), "the whole journey, not only the next stop");
+        assertNull(billing.onward(ALICE, nerdy, 0), "a free line takes them for nothing");
+        billing.leave(ALICE, 9_000);
+        billing.tick(9_000 + WINDOW, OFF);
+        assertEquals(List.of(20.0), wallet.withdrawals, "put off in time, they can pay for all they rode");
+    }
+
+    @Test
+    void theTripBackCountsBeforeTheTrainTurnsRound() throws IOException {
+        wallet.balances.put(ALICE, 5.5);
+        RideBilling billing = billing(0);
+        ride(billing, "t1", east, 0, 0, 1, 2, 3);
+        double back = billing.onward(ALICE, west, 0).amount();
+        billing.serviceChanged("t1", west, 9_000);
+        assertEquals(back, billing.onward(ALICE, west, 0).amount(), "the same just before and just after");
+        billing.visit("t1", west, 1, 10_000);
+        assertEquals(back, billing.fareSoFar(billing.ride(ALICE).orElseThrow()).fare(), "and what it then costs");
+    }
+
+    @Test
+    void whoNeverGetsOffIsChargedAlongTheWay() throws IOException {
+        wallet.balances.put(ALICE, 100_000.0);
+        RideBilling billing = billing(0);
+        ride(billing, "t1", east, 0, 0);
+        long at = 1000;
+        for (int trip = 0; trip < 3 * RideBilling.MAX_LEGS; trip++) {
+            Service service = trip % 2 == 0 ? east : west;
+            billing.serviceChanged("t1", service, at += 1000);
+            for (int stop = 1; stop < 4; stop++) {
+                billing.visit("t1", service, stop, at += 1000);
+            }
+            assertTrue(billing.ride(ALICE).orElseThrow().legs().size() <= RideBilling.MAX_LEGS);
+        }
+        assertEquals(2, wallet.withdrawals.size());
+        assertEquals("t1", billing.ride(ALICE).orElseThrow().train(), "and still sits on the train");
+        double paid = wallet.withdrawals.stream().mapToDouble(Double::doubleValue).sum()
+                + billing.fareSoFar(billing.ride(ALICE).orElseThrow()).fare();
+        assertTrue(paid >= 3 * 3 * RideBilling.MAX_LEGS, "every stop ridden is paid: " + paid);
+    }
+
+    @Test
     void aDeclinedFareIsCollectedAtTheNextBoarding() throws IOException {
         wallet.balances.put(ALICE, 3.5);
         RideBilling billing = billing(0);

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.30 (2026-12-29)
+
+### Changed
+
+- Riders may stay on a train for as long as they like, but only while they have the money: at every
+  stop they need enough for the journey so far and the way to the next stop, or they are put off
+  onto the platform there and told why (`fare.put-off` in messages.yml). Until now this was only looked at when they
+  sat down, so a rider who stayed on could run up a debt.
+- A rider who never gets off is charged along the way, every 64 trips or 256 stations, instead of
+  one bill that keeps growing.
+
 ## 0.2.29 (2026-12-29)
 
 Fares that fit trains of different kinds, and the ways round paying are closed.

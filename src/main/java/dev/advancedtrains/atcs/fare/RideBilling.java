@@ -53,8 +53,10 @@ public final class RideBilling {
 
     /** Settled receipts kept for {@code /atcs fare receipts}; outstanding ones are always kept. */
     static final int KEPT_RECEIPTS = 1000;
-    /** A journey with more rides than this is charged and a new one begun. */
+    /** A journey with more rides than this is charged and a new one begun, also for riders who never get off. */
     static final int MAX_LEGS = 64;
+    /** The same for a rider going round and round on a circular service, which is one ride. */
+    static final int MAX_PATH = 256;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final BillingLedger ledger;
@@ -192,6 +194,47 @@ public final class RideBilling {
     }
 
     /**
+     * Whether a rider may stay on their train to its next stop: they need the money for the journey so far and
+     * the way there, and owe nothing for an earlier one. Null as well for someone who has no ride.
+     *
+     * @param service the trip the train makes from here, which may be the one after the trip it just ended
+     * @param index   the stop of {@code service} the train stands at
+     */
+    public @Nullable Refusal onward(UUID player, Service service, int index) {
+        Ride ride = state.rides().get(player);
+        String line = service.key().lineId();
+        if (!active() || ride == null || ride.train() == null || tariffs.get().billing().freeLines().contains(line)) {
+            return null;
+        }
+        int next = service.nextCallingIndex(index);
+        Way way = next < 0 ? null : way(service, index, next);
+        if (way == null) {
+            return null;
+        }
+        FareTable table = tariff(ride);
+        double due = 0;
+        String first = null;
+        for (Charge charge : state.charges().values()) {
+            if (charge.player().equals(player) && charge.status() == Status.DUE) {
+                due += charge.amount();
+                first = first == null ? charge.id() : first;
+            }
+        }
+        List<FareCalculator.RideLeg> legs = new ArrayList<>(ride.legs());
+        FareCalculator.RideLeg last = service.key().toString().equals(ride.service()) ? legs.removeLast()
+                : new FareCalculator.RideLeg(line, ride.destination(), ride.destination(), 0, 0);
+        List<String> path = new ArrayList<>(last.path());
+        path.addAll(way.stations());
+        legs.add(new FareCalculator.RideLeg(line, last.from(), path.getLast(), Math.addExact(last.stops(), way.stops()),
+                last.blocks() + way.blocks(), path));
+        double fare = calculator(table).quoteRide(legs).fare();
+        if (first != null && !payment.has(player, due + fare)) {
+            return new Refusal(Reason.DEBT, due, table.currency(), first);
+        }
+        return fare <= 0 || payment.has(player, fare) ? null : new Refusal(Reason.BALANCE, fare, table.currency(), null);
+    }
+
+    /**
      * A player sat down on a train running {@code service}.
      *
      * @param index   the stop of {@code service} the train last reached, or -1 before the first one
@@ -245,7 +288,7 @@ public final class RideBilling {
      * carried there along the service, counting the calling stops and track distance on the way; an
      * event missed in between still counts, but never more than one lap of a circular service.
      */
-    public void visit(String train, Service service, int index, long at) {
+    public void visit(String train, Service service, int index, long at) throws IOException {
         if (!active() || index < 0 || index >= service.size()) {
             return;
         }
@@ -271,7 +314,21 @@ public final class RideBilling {
             state.rides().put(ride.player(), new Ride(ride.id(), ride.player(), ride.name(), ride.train(),
                     ride.service(), index, at, ride.startedAt(), 0, ride.tariff(), legs));
             dirty = true;
+            if (path.size() > MAX_PATH) {
+                chargeAboard(ride.player(), service, index, at);
+            }
         }
+    }
+
+    /** Charges a rider for the journey so far and begins a new one here, without them getting off. */
+    private void chargeAboard(UUID player, Service service, int index, long at) throws IOException {
+        Ride ride = state.rides().get(player);
+        String station = ride.destination();
+        finish(player, at);
+        String tariff = intern(tariffs.get());
+        state.rides().put(player, new Ride(newId(), player, ride.name(), ride.train(), service.key().toString(), index, at,
+                at, 0, tariff, List.of(new FareCalculator.RideLeg(service.key().lineId(), station, station, 0, 0))));
+        dirty = true;
     }
 
     /** What lies between two stops of a service: calling stops and stations up to the last one, and the track. */
@@ -305,7 +362,7 @@ public final class RideBilling {
     }
 
     /** A train changed service with its riders aboard, for example continuing as the return service. */
-    public void serviceChanged(String train, Service service, long at) {
+    public void serviceChanged(String train, Service service, long at) throws IOException {
         if (!active()) {
             return;
         }
@@ -320,6 +377,10 @@ public final class RideBilling {
                     index = i;
                     break;
                 }
+            }
+            if (ride.legs().size() >= MAX_LEGS) {
+                chargeAboard(ride.player(), service, index, at);
+                continue;
             }
             List<FareCalculator.RideLeg> legs = new ArrayList<>(ride.legs());
             legs.add(new FareCalculator.RideLeg(service.key().lineId(), station, station, 0, 0));

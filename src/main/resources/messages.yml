@@ -110,6 +110,8 @@ fare:
   # A journey that cost nothing, for example on a free line.
   free: ""
   declined: "<red>Could not charge</red> <white><fare></white> <red>for <from> to <to>; it is collected when you next board.</red>"
+  # A rider whose money does not reach the next stop is put off; <fare> is for the journey so far and the way there.
+  put-off: "<red>You get off here: riding on to</red> <white><to></white> <red>takes</red> <white><fare></white><red>, with your journey so far.</red>"
   uncertain: "<red>The payment of</red> <white><fare></white> <red>for <from> to <to> could not be confirmed; staff will check it (receipt <receipt>).</red>"
 
 # Formats used for <eta>: under a minute and from one minute.
