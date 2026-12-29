@@ -43,9 +43,9 @@ class StationCodesTest {
         labels.put("1st Street St.", "1st");
         labels.put("6 St South", "6sts");
         labels.put("5th Avenue Station", "5av");
-        labels.put("Zürich Hbf", "zh");
+        labels.put("Z\u00FCrich Hbf", "zh");
         labels.forEach((name, label) -> assertEquals(label, StationCodes.label(name).orElseThrow(), name));
-        assertTrue(StationCodes.label("東京").isEmpty(), "no Latin letters: the code from the id is used");
+        assertTrue(StationCodes.label("\u6771\u4EAC").isEmpty(), "no Latin letters: the code from the id is used");
         assertTrue(StationCodes.label("++").isEmpty());
     }
 

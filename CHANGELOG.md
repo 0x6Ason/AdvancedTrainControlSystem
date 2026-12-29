@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.33 (2026-12-30)
+
+The plugin is the same as 0.2.32, which has no download: its build stopped at a check of the test
+sources. The changes since 0.2.31 are listed under 0.2.32.
+
 ## 0.2.32 (2026-12-30)
 
 ### Changed
