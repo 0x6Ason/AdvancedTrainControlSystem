@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A rider who is put off at a station whose floor is level with the rails is set down on the floor as
+  well, not on the rails.
+
 ## 0.2.30 (2026-12-29)
 
 ### Changed

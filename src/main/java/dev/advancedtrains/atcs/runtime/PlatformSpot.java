@@ -4,7 +4,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Finds the platform beside a standing cart, for a rider who is put off: where TrainCarts sets them down is on
- * the rails, in the way of the train. Platforms are one block higher than the rails beside them.
+ * the rails, in the way of the train. Platforms are one block higher than the rails beside them, or else level.
  */
 final class PlatformSpot {
     /** How far from the rail a platform may begin, in blocks. */
@@ -25,13 +25,19 @@ final class PlatformSpot {
 
     /** The nearest place on a platform beside the rail at these coordinates; null when there is none. */
     static @Nullable Spot beside(int railX, int railY, int railZ, Standable standable) {
+        Spot raised = nearest(railX, railY + 1, railZ, 0, standable);
+        // Level with the rails, the cell beside them is still the way of the train.
+        return raised != null ? raised : nearest(railX, railY, railZ, 2, standable);
+    }
+
+    private static @Nullable Spot nearest(int railX, int y, int railZ, int away, Standable standable) {
         Spot best = null;
         int nearest = Integer.MAX_VALUE;
-        int y = railY + 1;
         for (int dx = -REACH; dx <= REACH; dx++) {
             for (int dz = -REACH; dz <= REACH; dz++) {
                 int distance = dx * dx + dz * dz;
-                if (distance < nearest && standable.at(railX + dx, y, railZ + dz) && floor(railX + dx, y, railZ + dz, standable)) {
+                if (distance < nearest && Math.max(Math.abs(dx), Math.abs(dz)) >= away
+                        && standable.at(railX + dx, y, railZ + dz) && floor(railX + dx, y, railZ + dz, standable)) {
                     nearest = distance;
                     best = new Spot(railX + dx, y, railZ + dz);
                 }
