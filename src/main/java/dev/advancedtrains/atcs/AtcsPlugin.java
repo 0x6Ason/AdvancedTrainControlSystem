@@ -183,7 +183,7 @@ public final class AtcsPlugin extends JavaPlugin implements Support.PluginContro
         try {
             FareRides rides = new FareRides(this, new BillingLedger(dataPath().resolve("fare-ledger.json")),
                     this::billingTable, payment, trains, runtime::journey, store::network, runtime.measure(),
-                    () -> messages, Clock.systemUTC());
+                    runtime::along, () -> messages, Clock.systemUTC());
             fareService.setRides(rides);
             runtime.setFareRides(rides);
             rides.start();

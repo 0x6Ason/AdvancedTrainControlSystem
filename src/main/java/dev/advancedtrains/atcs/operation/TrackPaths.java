@@ -41,6 +41,44 @@ public final class TrackPaths {
         public Path {
             points = List.copyOf(points);
         }
+
+        /** Its length in blocks. */
+        public double length() {
+            double length = 0;
+            for (int index = 0; index + 1 < points.size(); index++) {
+                Point a = points.get(index);
+                Point b = points.get(index + 1);
+                length += Math.sqrt(Math.pow(a.x() - b.x(), 2) + Math.pow(a.y() - b.y(), 2) + Math.pow(a.z() - b.z(), 2));
+            }
+            return length;
+        }
+
+        /** How far along it the place nearest to a point is, in blocks from its start. */
+        public double along(double x, double y, double z) {
+            double best = Double.MAX_VALUE;
+            double found = 0;
+            double before = 0;
+            for (int index = 0; index + 1 < points.size(); index++) {
+                Point a = points.get(index);
+                Point b = points.get(index + 1);
+                double dx = b.x() - a.x();
+                double dy = b.y() - a.y();
+                double dz = b.z() - a.z();
+                double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                double t = length == 0 ? 0 : Math.clamp(((x - a.x()) * dx + (y - a.y()) * dy + (z - a.z()) * dz) / (length * length), 0, 1);
+                double off = Math.pow(a.x() + t * dx - x, 2) + Math.pow(a.y() + t * dy - y, 2) + Math.pow(a.z() + t * dz - z, 2);
+                if (off < best) {
+                    best = off;
+                    found = before + t * length;
+                }
+                before += length;
+            }
+            return found;
+        }
+
+        Path reversed() {
+            return new Path(world, points.reversed());
+        }
     }
 
     private record Recording(ServiceKey service, int fromIndex, List<Point> points, String[] world) {
@@ -119,6 +157,26 @@ public final class TrackPaths {
             return Optional.empty();
         }
         return Optional.ofNullable(paths.segments[fromIndex]);
+    }
+
+    /**
+     * The track from a stop to the next as recorded, or while it is not, that of the same line the other way: it runs
+     * beside it. Good for lengths, not for drawing.
+     */
+    public Optional<Path> way(Service service, int fromIndex, Network network) {
+        Optional<Path> own = path(service, fromIndex).filter(path -> path.points().size() >= 2);
+        int next = service.nextIndex(fromIndex);
+        if (own.isPresent() || next < 0) {
+            return own;
+        }
+        String from = service.stop(fromIndex).stationId();
+        String to = service.stop(next).stationId();
+        return network.line(service.key().lineId()).stream().flatMap(line -> line.services().values().stream())
+                .flatMap(other -> java.util.stream.IntStream.range(0, other.size())
+                        .filter(index -> other.nextIndex(index) >= 0 && other.stop(index).stationId().equals(to)
+                                && other.stop(other.nextIndex(index)).stationId().equals(from))
+                        .mapToObj(index -> path(other, index)).flatMap(Optional::stream))
+                .filter(path -> path.points().size() >= 2).findFirst().map(Path::reversed);
     }
 
     /** How far from the recorded path a head position may be to count as on it, in blocks. */

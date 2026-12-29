@@ -256,6 +256,40 @@ class RideBillingTest {
     }
 
     @Test
+    void gettingOffBetweenStopsCostsTheWayRiddenAndTheStopBegun() throws IOException {
+        wallet.balances.put(ALICE, 100.0);
+        table = table.withLineFare("a", new FareTable.LineFare(0, 1));
+        RideBilling billing = billing(0);
+        ride(billing, "t1", east, 0, 0, 1);
+        BillingLedger.Ride off = billing.leave(ALICE, 5_000, 250).orElseThrow();
+        assertEquals("s2", off.destination(), "the last station they reached");
+        billing.tick(5_000 + WINDOW, OFF);
+        assertEquals(List.of(9.5), wallet.withdrawals, "flat 2, the stop reached and the one begun, 550 blocks");
+        ride(billing, "t2", east, 0, 2 * WINDOW);
+        billing.leave(ALICE, 2 * WINDOW + 5_000, 290);
+        billing.tick(3 * WINDOW + 5_000, OFF);
+        assertEquals(5.9, wallet.withdrawals.getLast(), 0.001, "jumping off just before the first stop is no longer the minimum");
+    }
+
+    @Test
+    void boardingTakesTheMoneyForTheNextStop() throws IOException {
+        table = table.withLineFare("a", new FareTable.LineFare(10, 1));
+        RideBilling billing = billing(0);
+        wallet.balances.put(ALICE, 15.0);
+        RideBilling.Refusal refusal = billing.admission(ALICE, east, 0, 0);
+        assertEquals(RideBilling.Reason.BALANCE, refusal.reason());
+        assertEquals(16.0, refusal.amount(), "flat 2, a stop, 10 to board and 300 blocks");
+        assertNull(billing.admission(ALICE, nerdy, 0, 0), "free lines ask for nothing");
+        assertNull(billing.admission(ALICE, out, 0, 0), "another line costs 3");
+        assertNull(billing.admission(ALICE, east, 3, 0), "nothing comes after the last stop");
+        wallet.balances.put(ALICE, 16.0);
+        assertNull(billing.admission(ALICE, east, 0, 0));
+        ride(billing, "t1", east, 0, 0, 1);
+        billing.leave(ALICE, 5_000);
+        assertEquals(20.0, billing.admission(ALICE, east, 1, 6_000).amount(), "with what the journey costs so far");
+    }
+
+    @Test
     void aDeclinedFareIsCollectedAtTheNextBoarding() throws IOException {
         wallet.balances.put(ALICE, 3.5);
         RideBilling billing = billing(0);

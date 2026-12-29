@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.2.29 (2026-12-29)
+
+Fares that fit trains of different kinds, and the ways round paying are closed.
+
+### Added
+
+- `line-fares` in fares.yml, `/atcs fare line <line> <boarding> [per-100-blocks]` and a table in the
+  web editor: what a line costs on top of the formula, for a long-distance line that would be too
+  cheap by its few stops.
+- `formula.per-100-blocks`: a price for the track ridden, besides the distance bands.
+- `formula.count-passed-stops`: an express costs as many stops as the trains of its line that call
+  everywhere. Off by default.
+
+### Changed
+
+- A player needs the money for the ride to the next stop to board a paid train, not only the minimum
+  fare.
+- Where the track between two stops is not recorded yet, its length is taken from the other
+  direction of the line before the straight line is used.
+
+### Fixed
+
+- Getting off between two stops (jumping off, teleporting away or leaving the server) made the way
+  since the last stop free. It costs the track ridden and the stop the train was on its way to.
+- A player who sat down before a train had a service, or who stayed on while ATCS was loaded anew,
+  rode for free. So did one sitting on an animal in a cart.
+- A station that was put in no zone hid the zone border next to it, so journeys through it were
+  cheaper than before it was built. It now counts as being in the zone of the station before it.
+
 ## 0.2.28 (2026-12-29)
 
 This release makes a busy railway lighter for the server.

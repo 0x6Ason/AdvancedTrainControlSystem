@@ -2,17 +2,20 @@ package dev.advancedtrains.atcs.fare;
 
 import dev.advancedtrains.atcs.network.Ids;
 import dev.advancedtrains.atcs.network.Network;
+import dev.advancedtrains.atcs.network.Service;
 import dev.advancedtrains.atcs.operation.RoutePlanner;
 import org.jspecify.annotations.Nullable;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.OptionalDouble;
 
 /** Works a fare out from the table and, for the formula, from the route the planner finds. */
 public final class FareCalculator {
@@ -60,6 +63,8 @@ public final class FareCalculator {
     private final Network network;
     private final RoutePlanner planner;
     private final FareExpression expression;
+    /** How many stops a hop from one station to the next counts for, by line and stations. */
+    private final Map<String, Integer> hops = new HashMap<>();
 
     public FareCalculator(FareTable table, Network network, RoutePlanner planner) {
         this.table = table;
@@ -133,24 +138,33 @@ public final class FareCalculator {
         RoutePlanner.Route found = route.get();
         List<String> reasoning = new ArrayList<>();
         double fare = formula.flat();
-        reasoning.add("route: " + describe(found) + " (" + found.stops() + " stops, " + found.changes() + " changes"
+        int stops = formula.countPassed() ? found.legs().stream().filter(leg -> !leg.walk())
+                .mapToInt(leg -> stops(leg.service().lineId(), leg.stops(), leg.path())).sum() : found.stops();
+        reasoning.add("route: " + describe(found) + " (" + stops + " stops, " + found.changes() + " changes"
                 + (found.distanceKnown() ? ", " + Math.round(found.blocks()) + " blocks" : ", distance not fully recorded") + ")");
         if (formula.flat() > 0) {
             reasoning.add("flat " + table.format(formula.flat()));
         }
         if (formula.perStop() > 0) {
-            fare += formula.perStop() * found.stops();
-            reasoning.add(found.stops() + " stops at " + table.format(formula.perStop()) + " = " + table.format(formula.perStop() * found.stops()));
+            fare += formula.perStop() * stops;
+            reasoning.add(stops + " stops at " + table.format(formula.perStop()) + " = " + table.format(formula.perStop() * stops));
         }
         if (formula.perChange() > 0 && found.changes() > 0) {
             fare += formula.perChange() * found.changes();
             reasoning.add(found.changes() + " changes at " + table.format(formula.perChange()) + " = " + table.format(formula.perChange() * found.changes()));
         }
         if (formula.usesDistance()) {
-            double band = formula.bandFare(found.blocks());
-            fare += band;
-            reasoning.add("distance band for " + Math.round(found.blocks()) + " blocks: " + table.format(band)
+            double distance = formula.distanceFare(found.blocks());
+            fare += distance;
+            reasoning.add("distance of " + Math.round(found.blocks()) + " blocks: " + table.format(cents(distance))
                     + (found.distanceKnown() ? "" : " (part of the track is not recorded yet)"));
+        }
+        for (RoutePlanner.Leg leg : found.legs()) {
+            FareTable.LineFare own = leg.walk() ? null : table.lineFares().get(leg.service().lineId());
+            if (own != null) {
+                fare += own.of(leg.blocks());
+                reasoning.add(describe(leg.service().lineId(), own, 1, leg.blocks()));
+            }
         }
         double finished = formula.finish(fare);
         if (finished != fare) {
@@ -201,8 +215,9 @@ public final class FareCalculator {
                 fare = zone.get();
                 legLayer = Layer.ZONE;
             } else {
-                fare = formula.round(formula.flat() + formula.perStop() * leg.stops()
-                        + formula.bandFare(leg.blocks()) + (transfer ? formula.perChange() : 0));
+                FareTable.LineFare own = table.lineFares().get(leg.line());
+                fare = formula.round(formula.flat() + formula.perStop() * leg.stops() + formula.distanceFare(leg.blocks())
+                        + (own == null ? 0 : own.of(leg.blocks())) + (transfer ? formula.perChange() : 0));
                 legLayer = Layer.FORMULA;
                 usedFormula = true;
             }
@@ -247,6 +262,9 @@ public final class FareCalculator {
         FareTable.Billing billing = table.billing();
         Map<String, Double> amounts = new LinkedHashMap<>();
         Map<String, Integer> zoneCounts = new LinkedHashMap<>(), pairCounts = new LinkedHashMap<>();
+        Map<String, Integer> lineRides = new LinkedHashMap<>();
+        Map<String, Double> lineBlocks = new LinkedHashMap<>();
+        double lineFares = 0;
         List<String> reasoning = new ArrayList<>();
         int stops = 0, changes = 0;
         double blocks = 0, discounts = 0, subtotal = 0;
@@ -266,13 +284,25 @@ public final class FareCalculator {
             put(amounts, "base", formula.flat(), formula.flat() > 0);
             put(amounts, "stops", stops * formula.perStop(), formula.perStop() > 0);
             put(amounts, "changes", changes * formula.perChange(), formula.perChange() > 0 && changes > 0);
-            put(amounts, "distance", formula.bandFare(blocks), formula.usesDistance());
+            FareTable.LineFare own = table.lineFares().get(ride.line());
+            if (own != null) {
+                lineFares += own.of(ride.blocks());
+                lineRides.merge(ride.line(), 1, Integer::sum);
+                lineBlocks.merge(ride.line(), ride.blocks(), Double::sum);
+            }
+            put(amounts, "distance", formula.distanceFare(blocks) + lineFares, formula.usesDistance() || !lineRides.isEmpty());
+            String zone = table.zone(ride.path().getFirst()).orElse(null);
             for (int index = 1; index < ride.path().size(); index++) {
                 String from = ride.path().get(index - 1), to = ride.path().get(index);
-                table.zoneFare(from, to).ifPresent(fare -> {
-                    add(amounts, "zones", fare);
-                    zoneCounts.merge(FareTable.zoneKey(table.zone(from).orElseThrow(), table.zone(to).orElseThrow()), 1, Math::addExact);
-                });
+                // A station nobody put in a zone yet counts as being in the one before it, so that the
+                // way from one zone into another costs the same with it in between.
+                String next = table.zone(to).orElse(null);
+                Double crossing = zone == null || next == null ? null : table.zoneFares().get(FareTable.zoneKey(zone, next));
+                if (crossing != null) {
+                    add(amounts, "zones", crossing);
+                    zoneCounts.merge(FareTable.zoneKey(zone, next), 1, Math::addExact);
+                }
+                zone = next == null ? zone : next;
                 table.pair(from, to).ifPresent(pair -> {
                     add(amounts, "pairs", pair.fare());
                     pairCounts.merge(FareTable.pairKey(from, to), 1, Math::addExact);
@@ -307,7 +337,13 @@ public final class FareCalculator {
             reasoning.add("Paid-line changes: " + changes + " × " + table.format(formula.perChange()) + " = " + table.format(amounts.get("changes")));
         }
         if (amounts.containsKey("distance")) {
-            reasoning.add("Distance band (" + Math.round(blocks) + " recorded blocks): " + table.format(amounts.get("distance")));
+            if (formula.usesDistance()) {
+                double distance = formula.distanceFare(blocks);
+                reasoning.add((formula.bands().isEmpty() ? "Distance: " + Math.round(blocks) + " blocks × "
+                        + table.format(formula.per100Blocks()) + " per 100 = " : "Distance band (" + Math.round(blocks) + " recorded blocks): ")
+                        + table.format(cents(distance)));
+            }
+            lineRides.forEach((line, count) -> reasoning.add(describe(line, table.lineFares().get(line), count, lineBlocks.get(line))));
         }
         zoneCounts.forEach((key, count) -> reasoning.add("Zone " + key + ": " + count + " × "
                 + table.format(table.zoneFares().get(key)) + " = " + table.format(count * table.zoneFares().get(key))));
@@ -372,13 +408,93 @@ public final class FareCalculator {
         put(amounts, component, amounts.getOrDefault(component, 0.0) + amount, true);
     }
 
+    /** What a line costs on top, for a receipt. */
+    private String describe(String line, FareTable.LineFare own, int rides, double blocks) {
+        List<String> parts = new ArrayList<>();
+        if (own.boarding() > 0) {
+            parts.add((rides > 1 ? rides + " × " : "") + table.format(own.boarding()));
+        }
+        if (own.per100Blocks() > 0) {
+            parts.add(Math.round(blocks) + " blocks × " + table.format(own.per100Blocks()) + " per 100");
+        }
+        return network.line(line).map(known -> known.name()).orElse("Line " + line) + ": " + String.join(" + ", parts) + " = "
+                + table.format(cents(rides * own.boarding() + own.per100Blocks() * blocks / 100));
+    }
+
+    private static double cents(double money) {
+        return BigDecimal.valueOf(money).setScale(2, RoundingMode.HALF_UP).doubleValue();
+    }
+
+    /** The stops a ride is charged for: those it called at, or with passed stops counted, those a train calling everywhere has. */
+    private int stops(String line, int called, List<String> path) {
+        if (!table.formula().countPassed()) {
+            return called;
+        }
+        int all = 0;
+        for (int index = 1; index < path.size(); index++) {
+            all += hop(line, path.get(index - 1), path.get(index));
+        }
+        return Math.max(called, all);
+    }
+
+    /**
+     * How many stops lie on the way from a station to the next one of a service, that one included. Services of the
+     * line that go the same way, over about the same length of track, may call at stations this one does not list.
+     */
+    private int hop(String line, String from, String to) {
+        if (from.equals(to)) {
+            return 0;
+        }
+        return hops.computeIfAbsent(line + " " + from + " " + to, key -> {
+            double direct = Double.MAX_VALUE;
+            List<Way> ways = new ArrayList<>();
+            for (Service service : network.line(line).map(known -> known.services().values()).orElse(List.of())) {
+                for (int start = 0; start < service.size(); start++) {
+                    Way way = service.stop(start).stationId().equals(from) ? way(service, start, to) : null;
+                    if (way != null && way.blocks() > 0) {
+                        ways.add(way);
+                        direct = way.stops() == 1 ? Math.min(direct, way.blocks()) : direct;
+                    }
+                }
+            }
+            double longest = direct == Double.MAX_VALUE ? 0 : direct * SAME_WAY + 32;
+            return ways.stream().filter(way -> way.blocks() <= longest).mapToInt(Way::stops).max().orElse(1);
+        });
+    }
+
+    /** Tracks of one line between the same stations differ by less than this; the other way round a circle is longer. */
+    private static final double SAME_WAY = 1.25;
+
+    private record Way(int stops, double blocks) {
+    }
+
+    /** The way along a service from one of its stops to the next at a station, or null when it does not get there or is not measured. */
+    private @Nullable Way way(Service service, int start, String to) {
+        double blocks = 0;
+        int cursor = start;
+        for (int step = 1; step <= service.size(); step++) {
+            OptionalDouble length = planner.measure().segmentBlocks(service, cursor);
+            cursor = service.nextIndex(cursor);
+            if (cursor < 0 || length.isEmpty() || !Double.isFinite(length.getAsDouble())) {
+                return null;
+            }
+            blocks += length.getAsDouble();
+            if (service.stop(cursor).stationId().equals(to)) {
+                return new Way(step, blocks);
+            }
+        }
+        return null;
+    }
+
     private List<RideLeg> mergeRides(List<RideLeg> rides) {
         List<RideLeg> merged = new ArrayList<>();
-        for (RideLeg leg : rides) {
+        for (RideLeg ridden : rides) {
             // A seat hop that went nowhere cannot split a continuous ride into two fares.
-            if (!leg.moved()) {
+            if (!ridden.moved()) {
                 continue;
             }
+            RideLeg leg = new RideLeg(ridden.line(), ridden.from(), ridden.to(), stops(ridden.line(), ridden.stops(), ridden.path()),
+                    ridden.blocks(), ridden.path());
             if (!merged.isEmpty()) {
                 RideLeg last = merged.get(merged.size() - 1);
                 if (last.line().equals(leg.line()) && last.to().equals(leg.from())) {

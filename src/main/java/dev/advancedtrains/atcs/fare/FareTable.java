@@ -29,9 +29,11 @@ import java.util.Set;
  * @param zones    station id to zone name
  * @param zoneFares zone pair key ({@link #zoneKey}) to fare
  * @param pairs    station pair key ({@link #pairKey}) to fare
+ * @param lineFares line id to what a ride on it costs on top, for lines dearer than the others
  */
 public record FareTable(String currency, Formula formula, Map<String, String> zones, Map<String, Double> zoneFares,
-                        Map<String, Pair> pairs, Billing billing, Pricing pricing, String calculation) {
+                        Map<String, Pair> pairs, Billing billing, Pricing pricing, String calculation,
+                        Map<String, LineFare> lineFares) {
 
     /** Legacy tables contain total fares; cumulative tables contain station-hop supplements. */
     public enum Pricing { LEGACY, CUMULATIVE, HIGHEST, LOWEST, CUSTOM }
@@ -39,6 +41,29 @@ public record FareTable(String currency, Formula formula, Map<String, String> zo
     public FareTable(String currency, Formula formula, Map<String, String> zones, Map<String, Double> zoneFares,
                      Map<String, Pair> pairs, Billing billing) {
         this(currency, formula, zones, zoneFares, pairs, billing, Pricing.LEGACY, FareExpression.ADDITIVE);
+    }
+
+    public FareTable(String currency, Formula formula, Map<String, String> zones, Map<String, Double> zoneFares,
+                     Map<String, Pair> pairs, Billing billing, Pricing pricing, String calculation) {
+        this(currency, formula, zones, zoneFares, pairs, billing, pricing, calculation, Map.of());
+    }
+
+    /**
+     * What a ride on one line costs on top of the formula, for a long-distance line that would be too
+     * cheap by its few stops. It is part of the distance amount of a fare.
+     *
+     * @param boarding     once per ride on the line
+     * @param per100Blocks for every 100 blocks of track ridden on it
+     */
+    public record LineFare(double boarding, double per100Blocks) {
+        public LineFare {
+            Checks.nonnegative("line fare boarding", boarding);
+            Checks.nonnegative("line fare per-100-blocks", per100Blocks);
+        }
+
+        public double of(double blocks) {
+            return boarding + per100Blocks * blocks / 100;
+        }
     }
 
     /** Automatic billing is opt-in; pricing rules also apply to fare previews when billing is disabled. */
@@ -89,9 +114,16 @@ public record FareTable(String currency, Formula formula, Map<String, String> zo
      * @param bands     distance bands, in ascending order of {@code upTo}; the first that fits applies
      * @param roundTo   the step fares are rounded to (0: none)
      * @param minimum   no journey costs less
+     * @param per100Blocks per 100 blocks of track, added to the band
+     * @param countPassed an express pays for the stops it runs past, as a train of the line that calls there would
      */
-    public record Formula(double flat, double perStop, double perChange, List<Band> bands, double roundTo, double minimum) {
+    public record Formula(double flat, double perStop, double perChange, List<Band> bands, double roundTo, double minimum,
+                          double per100Blocks, boolean countPassed) {
         public static final Formula NONE = new Formula(0, 0, 0, List.of(), 0, 0);
+
+        public Formula(double flat, double perStop, double perChange, List<Band> bands, double roundTo, double minimum) {
+            this(flat, perStop, perChange, bands, roundTo, minimum, 0, false);
+        }
 
         public Formula {
             Checks.nonnegative("formula.flat", flat);
@@ -99,16 +131,17 @@ public record FareTable(String currency, Formula formula, Map<String, String> zo
             Checks.nonnegative("formula.per-change", perChange);
             Checks.nonnegative("formula.round-to", roundTo);
             Checks.nonnegative("formula.minimum", minimum);
+            Checks.nonnegative("formula.per-100-blocks", per100Blocks);
             bands = List.copyOf(bands);
         }
 
         public boolean usesDistance() {
-            return !bands.isEmpty();
+            return !bands.isEmpty() || per100Blocks > 0;
         }
 
         /** Whether the formula charges anything at all. */
         public boolean charges() {
-            return flat > 0 || perStop > 0 || perChange > 0 || bands.stream().anyMatch(band -> band.fare() > 0) || minimum > 0;
+            return flat > 0 || perStop > 0 || perChange > 0 || per100Blocks > 0 || bands.stream().anyMatch(band -> band.fare() > 0) || minimum > 0;
         }
 
         /** The band part for a track distance. */
@@ -119,6 +152,11 @@ public record FareTable(String currency, Formula formula, Map<String, String> zo
                 }
             }
             return bands.isEmpty() ? 0 : bands.get(bands.size() - 1).fare();
+        }
+
+        /** The distance part: the band and the price per 100 blocks. */
+        public double distanceFare(double blocks) {
+            return bandFare(blocks) + per100Blocks * blocks / 100;
         }
 
         /** Rounds without imposing a floor, so an observed journey can apply its minimum just once. */
@@ -164,6 +202,12 @@ public record FareTable(String currency, Formula formula, Map<String, String> zo
         zones = Collections.unmodifiableMap(new LinkedHashMap<>(zones));
         zoneFares = Collections.unmodifiableMap(new LinkedHashMap<>(zoneFares));
         pairs = Collections.unmodifiableMap(new LinkedHashMap<>(pairs));
+        Map<String, LineFare> lines = new LinkedHashMap<>();
+        // Ledgers written before line fares have none.
+        if (lineFares != null) {
+            lineFares.forEach((line, fare) -> lines.put(Ids.normalize("line", line), Objects.requireNonNull(fare, "line fare")));
+        }
+        lineFares = Collections.unmodifiableMap(lines);
         zoneFares.forEach((key, fare) -> Checks.nonnegative("zone-fares." + key, fare));
         pairs.values().forEach(pair -> Objects.requireNonNull(pair, "pair"));
     }
@@ -217,7 +261,7 @@ public record FareTable(String currency, Formula formula, Map<String, String> zo
 
     /** Whether anything is configured that would make a journey cost something. */
     public boolean configured() {
-        return formula.charges() || !zoneFares.isEmpty() || !pairs.isEmpty() || billing.minimum() > 0;
+        return formula.charges() || !zoneFares.isEmpty() || !pairs.isEmpty() || !lineFares.isEmpty() || billing.minimum() > 0;
     }
 
     public long keptPairs() {
@@ -225,11 +269,11 @@ public record FareTable(String currency, Formula formula, Map<String, String> zo
     }
 
     public FareTable withPricing(Pricing newPricing) {
-        return new FareTable(currency, formula, zones, zoneFares, pairs, billing, newPricing, calculation);
+        return new FareTable(currency, formula, zones, zoneFares, pairs, billing, newPricing, calculation, lineFares);
     }
 
     public FareTable withCalculation(String expression) {
-        return new FareTable(currency, formula, zones, zoneFares, pairs, billing, Pricing.CUSTOM, expression);
+        return new FareTable(currency, formula, zones, zoneFares, pairs, billing, Pricing.CUSTOM, expression, lineFares);
     }
 
     public String expression() {
@@ -242,15 +286,15 @@ public record FareTable(String currency, Formula formula, Map<String, String> zo
     }
 
     public FareTable withCurrency(String newCurrency) {
-        return new FareTable(newCurrency, formula, zones, zoneFares, pairs, billing, pricing, calculation);
+        return new FareTable(newCurrency, formula, zones, zoneFares, pairs, billing, pricing, calculation, lineFares);
     }
 
     public FareTable withFormula(Formula newFormula) {
-        return new FareTable(currency, newFormula, zones, zoneFares, pairs, billing, pricing, calculation);
+        return new FareTable(currency, newFormula, zones, zoneFares, pairs, billing, pricing, calculation, lineFares);
     }
 
     public FareTable withBilling(Billing newBilling) {
-        return new FareTable(currency, formula, zones, zoneFares, pairs, newBilling, pricing, calculation);
+        return new FareTable(currency, formula, zones, zoneFares, pairs, newBilling, pricing, calculation, lineFares);
     }
 
     public FareTable withZone(String stationId, @Nullable String zone) {
@@ -260,7 +304,7 @@ public record FareTable(String currency, Formula formula, Map<String, String> zo
         } else {
             updated.put(stationId, zone.strip().toLowerCase(Locale.ROOT));
         }
-        return new FareTable(currency, formula, updated, zoneFares, pairs, billing, pricing, calculation);
+        return new FareTable(currency, formula, updated, zoneFares, pairs, billing, pricing, calculation, lineFares);
     }
 
     public FareTable withZoneFare(String zoneA, String zoneB, @Nullable Double fare) {
@@ -270,7 +314,7 @@ public record FareTable(String currency, Formula formula, Map<String, String> zo
         } else {
             updated.put(zoneKey(zoneA, zoneB), fare);
         }
-        return new FareTable(currency, formula, zones, updated, pairs, billing, pricing, calculation);
+        return new FareTable(currency, formula, zones, updated, pairs, billing, pricing, calculation, lineFares);
     }
 
     public FareTable withPair(String first, String second, @Nullable Pair pair) {
@@ -280,12 +324,23 @@ public record FareTable(String currency, Formula formula, Map<String, String> zo
         } else {
             updated.put(pairKey(first, second), pair);
         }
-        return new FareTable(currency, formula, zones, zoneFares, updated, billing, pricing, calculation);
+        return new FareTable(currency, formula, zones, zoneFares, updated, billing, pricing, calculation, lineFares);
+    }
+
+    /** @param fare what the line costs on top, or null for nothing */
+    public FareTable withLineFare(String line, @Nullable LineFare fare) {
+        Map<String, LineFare> updated = new LinkedHashMap<>(lineFares);
+        if (fare == null) {
+            updated.remove(Ids.normalize("line", line));
+        } else {
+            updated.put(Ids.normalize("line", line), fare);
+        }
+        return new FareTable(currency, formula, zones, zoneFares, pairs, billing, pricing, calculation, updated);
     }
 
     /** Replaces every pair at once, keeping the ones marked as set by hand unless the new map has them too. */
     public FareTable withPairs(Map<String, Pair> newPairs) {
-        return new FareTable(currency, formula, zones, zoneFares, newPairs, billing, pricing, calculation);
+        return new FareTable(currency, formula, zones, zoneFares, newPairs, billing, pricing, calculation, lineFares);
     }
 
     /** Pairs of station ids in a key, for messages. */

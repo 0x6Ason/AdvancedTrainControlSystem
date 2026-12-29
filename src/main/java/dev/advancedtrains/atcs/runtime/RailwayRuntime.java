@@ -2118,22 +2118,29 @@ public final class RailwayRuntime implements TrainApi {
         webDirty = true;
     }
 
+    /** How far a place on the track from a stop to the next is from that stop; the straight line where no path is recorded. */
+    public OptionalDouble along(Service service, int index, Location at) {
+        Network network = store.network();
+        Optional<TrackPaths.Path> path = paths.way(service, index, network);
+        if (path.isPresent()) {
+            return path.get().world().equals(at.getWorld().getName())
+                    ? OptionalDouble.of(path.get().along(at.getX(), at.getY(), at.getZ())) : OptionalDouble.empty();
+        }
+        Optional<BlockPos> from = network.station(service.stop(index).stationId())
+                .flatMap(station -> new Locator(network).stop(station, service.stop(index)));
+        return from.isEmpty() || !from.get().world().equals(at.getWorld().getName()) ? OptionalDouble.empty()
+                : OptionalDouble.of(Math.sqrt(Math.pow(from.get().x() + 0.5 - at.getX(), 2) + Math.pow(from.get().z() + 0.5 - at.getZ(), 2)));
+    }
+
     /**
-     * Track length from a stop to the next: along the recorded path where one exists, else the
-     * straight line between the two stops' positions, else unknown.
+     * Track length from a stop to the next: along the recorded path where one exists, or that of the
+     * way back, else the straight line between the two stops' positions, else unknown.
      */
     public RouteMeasure measure() {
         return (service, index) -> {
-            Optional<TrackPaths.Path> path = paths.path(service, index);
-            if (path.isPresent() && path.get().points().size() >= 2) {
-                double length = 0;
-                List<TrackPaths.Point> points = path.get().points();
-                for (int point = 0; point + 1 < points.size(); point++) {
-                    TrackPaths.Point a = points.get(point);
-                    TrackPaths.Point b = points.get(point + 1);
-                    length += Math.sqrt(Math.pow(a.x() - b.x(), 2) + Math.pow(a.y() - b.y(), 2) + Math.pow(a.z() - b.z(), 2));
-                }
-                return OptionalDouble.of(length);
+            Optional<TrackPaths.Path> path = paths.way(service, index, store.network());
+            if (path.isPresent()) {
+                return OptionalDouble.of(path.get().length());
             }
             int next = service.nextIndex(index);
             if (next < 0) {

@@ -2,6 +2,7 @@ package dev.advancedtrains.atcs.fare;
 
 import dev.advancedtrains.atcs.network.Network;
 import dev.advancedtrains.atcs.network.PlatformRef;
+import dev.advancedtrains.atcs.network.Service;
 import dev.advancedtrains.atcs.network.Transfer;
 import dev.advancedtrains.atcs.operation.JourneyEvent;
 import dev.advancedtrains.atcs.operation.RouteMeasure;
@@ -514,6 +515,102 @@ class FareTest {
         // a s1 to s4 (10) then b to s5: a stop 1.5 and a change 2.5
         assertEquals(14, quote.fare(), quote.reasoning()::toString);
         assertTrue(calculator.quote("s1", "nowhere").isEmpty());
+    }
+
+    /** An express that lists the stops it runs past, one that leaves them out, and the local; plus a circle ridden both ways. */
+    private static final Network EXPRESSES = network(5, service("a/local", "s1", "s2", "s3", "s4"), service("a/express", "s1", "~s2", "~s3", "s4"),
+            service("a/fast", "s1", "s4"), service("b/long", "s4", "s5"));
+    /** Every hop is 300 blocks, but the one of the fast service goes the whole way in one. */
+    private static final RouteMeasure EXPRESS_TRACK = (service, index) -> OptionalDouble.of(service.key().toString().equals("a/fast") ? 910 : 300);
+
+    private static Service circular(String key, String... stops) {
+        Service open = service(key, stops);
+        return new Service(open.key(), open.name(), open.stops(), true, null, open.match());
+    }
+
+    private static FareCalculator expresses(FareTable table) {
+        return new FareCalculator(table, EXPRESSES, RoutePlanner.of(EXPRESSES, new TravelTimes(0.3), EXPRESS_TRACK));
+    }
+
+    private static FareTable counting(FareTable.Pricing pricing, boolean passed) {
+        return FareTable.EMPTY.withFormula(new FareTable.Formula(3, 1.5, 0, List.of(), 0, 0, 0, passed)).withPricing(pricing);
+    }
+
+    @Test
+    void anExpressCostsWhatTheLocalCostsWhenPassedStopsCount() {
+        FareCalculator.RideLeg local = ride("a", 3, "s1", "s2", "s3", "s4");
+        FareCalculator.RideLeg express = ride("a", 1, "s1", "s2", "s3", "s4");
+        FareCalculator.RideLeg fast = new FareCalculator.RideLeg("a", "s1", "s4", 1, 910);
+        for (FareTable.Pricing pricing : List.of(FareTable.Pricing.CUMULATIVE, FareTable.Pricing.LEGACY)) {
+            FareCalculator called = expresses(counting(pricing, false));
+            FareCalculator passed = expresses(counting(pricing, true));
+            assertEquals(7.5, called.quoteRide(List.of(local)).fare());
+            assertEquals(4.5, called.quoteRide(List.of(express)).fare(), "only calls count unless passed stops are to");
+            assertEquals(7.5, passed.quoteRide(List.of(local)).fare(), "the local costs the same as before");
+            assertEquals(7.5, passed.quoteRide(List.of(express)).fare(), pricing + ": the stops it lists as passed");
+            assertEquals(7.5, passed.quoteRide(List.of(fast)).fare(), pricing + ": the stops it does not list at all");
+        }
+        assertEquals(7.5, expresses(counting(FareTable.Pricing.LEGACY, true)).quote("s1", "s4").orElseThrow().fare(), "planned as well");
+        assertEquals(7.5, expresses(counting(FareTable.Pricing.CUMULATIVE, true)).quote("s1", "s4").orElseThrow().fare());
+    }
+
+    @Test
+    void theOtherWayRoundACircleIsNotTheWayAnExpressTakes() {
+        Network circle = network(5, circular("c/cw", "s1", "s2", "s3", "s4", "s5"), circular("c/ccw", "s5", "s4", "s3", "s2", "s1"));
+        FareCalculator calculator = new FareCalculator(counting(FareTable.Pricing.CUMULATIVE, true), circle,
+                RoutePlanner.of(circle, new TravelTimes(0.3), (service, index) -> OptionalDouble.of(300)));
+        assertEquals(4.5, calculator.quoteRide(List.of(ride("c", 1, "s1", "s2"))).fare(), "one stop, though the other way there are four");
+        assertEquals(4.5, calculator.quoteRide(List.of(ride("c", 1, "s2", "s1"))).fare());
+    }
+
+    @Test
+    void aDearerLineCostsItsOwnFareOnTop() {
+        FareTable table = zoned(FareTable.Pricing.CUMULATIVE, 0).withLineFare("b", new FareTable.LineFare(10, 1));
+        FareCalculator.RideLeg local = ride("a", 3, "s1", "s2", "s3", "s4");
+        assertEquals(10, calculator(rails, table).quoteRide(List.of(local)).fare(), "other lines cost what they did");
+        FareCalculator.Quote quote = calculator(rails, table).quoteRide(List.of(ride("b", 1, "s4", "s5")));
+        assertEquals(17.5, quote.fare(), "base 3 + a stop 1.5 + 10 + 300 blocks at 1 per 100: " + quote.reasoning());
+        assertTrue(quote.reasoning().stream().anyMatch(line -> line.endsWith("$10 + 300 blocks × $1 per 100 = $13")), quote.reasoning()::toString);
+        assertEquals(17.5, calculator(rails, table.withPricing(FareTable.Pricing.LEGACY).withZone("s4", null)).quoteRide(List.of(ride("b", 1, "s4", "s5"))).fare());
+        assertEquals(26.5, calculator(rails, table).quoteRide(List.of(ride("b", 1, "s4", "s5"), ride("a", 0, "s5"), ride("b", 1, "s5", "s4"),
+                ride("b", 1, "s4", "s5"))).fare(), "one long ride on it boards once, with 900 blocks: 3 + 4.5 + 10 + 9");
+        assertEquals(3, calculator(rails, table).quoteRide(List.of(ride("b", 0, "s4"))).fare(), "nobody pays for a ride they did not take");
+    }
+
+    @Test
+    void distanceIsChargedByTheBlock() {
+        FareTable table = FareTable.EMPTY.withFormula(new FareTable.Formula(2, 0, 0, List.of(new FareTable.Band(500, 1), new FareTable.Band(0, 4)), 0.5, 0, 0.7, false));
+        for (FareTable.Pricing pricing : List.of(FareTable.Pricing.CUMULATIVE, FareTable.Pricing.LEGACY)) {
+            assertEquals(5, calculator(rails, table.withPricing(pricing)).quoteRide(List.of(ride("a", 1, "s1", "s2"))).fare(), "2 + band 1 + 2.10, to the half");
+            assertEquals(12.5, calculator(rails, table.withPricing(pricing)).quoteRide(List.of(ride("a", 3, "s1", "s2", "s3", "s4"))).fare(), "2 + band 4 + 6.30, to the half");
+        }
+    }
+
+    @Test
+    void aStationWithoutAZoneDoesNotHideTheBorder() {
+        FareTable table = zoned(FareTable.Pricing.CUMULATIVE, 0);
+        FareCalculator.RideLeg s1ToS4 = ride("a", 3, "s1", "s2", "s3", "s4");
+        assertEquals(10, calculator(rails, table).quoteRide(List.of(s1ToS4)).fare());
+        assertEquals(10, calculator(rails, table.withZone("s2", null)).quoteRide(List.of(s1ToS4)).fare(), "s2 is new: still 1-2 and 2-3");
+        assertEquals(8, calculator(rails, table.withZone("s3", null)).quoteRide(List.of(s1ToS4)).fare(), "s3 is new: 1-3 at 0.5");
+        assertEquals(8.5, calculator(rails, table.withZone("s1", null).withZone("s2", null)).quoteRide(List.of(s1ToS4)).fare(),
+                "nothing is made up before the first known zone: only 2-3");
+    }
+
+    @Test
+    void lineFaresRoundTripAndAreMissingInOldFiles() {
+        FareCodec codec = new FareCodec();
+        FareTable table = zoned(FareTable.Pricing.CUMULATIVE, 5).withLineFare("b", new FareTable.LineFare(10, 1.25))
+                .withFormula(new FareTable.Formula(3, 1.5, 2.5, List.of(), 0.5, 5, 0.25, true));
+        FareCodec.ReadResult read = codec.read(codec.write(table));
+        assertTrue(read.clean(), read.errors()::toString);
+        assertEquals(table, read.table());
+        FareTable old = codec.read("format: 2\nformula:\n  flat: 2\n").table();
+        assertTrue(old.lineFares().isEmpty());
+        assertFalse(old.formula().countPassed());
+        assertEquals(1, codec.read("line-fares:\n  b:\n    boarding: -3\n").errors().size());
+        assertEquals(1, codec.read("line-fares:\n  b: 3\n").errors().size());
+        assertTrue(table.withLineFare("b", null).lineFares().isEmpty());
     }
 
     @Test

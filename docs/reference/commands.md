@@ -212,7 +212,8 @@ Fares between stations: explicit pairs, zones, and a formula over the route.
 | `/atcs fare set <from> <to> <fare\|auto>` | `atcs.manage` | Set the fare between two stations by hand, or let zones and formula decide again |
 | `/atcs fare zone <station> <zone\|none>` | `atcs.manage` | Put a station in a zone |
 | `/atcs fare zonefare <zone> <zone> <fare\|none>` | `atcs.manage` | The fare between two zones (a zone with itself too) |
-| `/atcs fare formula <flat\|per-stop\|per-change\|round-to\|minimum> <value>` | `atcs.manage` | Set a part of the formula; distance bands are edited in fares.yml |
+| `/atcs fare formula <flat\|per-stop\|per-change\|per-100-blocks\|count-passed-stops\|round-to\|minimum> <value>` | `atcs.manage` | Set a part of the formula; distance bands are edited in fares.yml |
+| `/atcs fare line <line> <boarding\|none> [per-100-blocks]` | `atcs.manage` | What a line costs on top of the formula: once per ride on it, and for every 100 blocks |
 | `/atcs fare currency <symbol>` | `atcs.manage` | The symbol shown with fares, for example $ |
 | `/atcs fare billing [on\|off]` | `atcs.manage` | Charge passengers on the rides they take, through Vault, without gates |
 | `/atcs fare free <line> <on\|off>` | `atcs.manage` | Make a line free to ride; it costs nothing as part of any journey |

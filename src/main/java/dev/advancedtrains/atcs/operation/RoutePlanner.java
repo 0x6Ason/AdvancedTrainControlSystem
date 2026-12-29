@@ -97,6 +97,11 @@ public final class RoutePlanner {
     private record Step(State from, Leg leg) {
     }
 
+    /** The track lengths routes are measured with. */
+    public RouteMeasure measure() {
+        return measure;
+    }
+
     /**
      * This planner for asking about many pairs at once, as a whole fare table does: it works out
      * the routes from a station to all others together and keeps them. Later changes to the learned

@@ -120,12 +120,29 @@ public final class FareCodec {
                 }
             }
         }
+        Map<String, FareTable.LineFare> lineFares = new LinkedHashMap<>();
+        ConfigurationSection lineFaresSection = section(root, "line-fares", errors);
+        if (lineFaresSection != null) {
+            for (String line : lineFaresSection.getKeys(false)) {
+                ConfigurationSection own = section(lineFaresSection, line, errors);
+                if (own == null) {
+                    continue;
+                }
+                try {
+                    lineFares.put(Ids.normalize("line", line), new FareTable.LineFare(number(own, "boarding", 0, errors),
+                            number(own, "per-100-blocks", 0, errors)));
+                } catch (IllegalArgumentException exception) {
+                    errors.add("line-fares: " + exception.getMessage());
+                }
+            }
+        }
         // FareStore accepts a partial table on first load. Never let an invalid file enable billing.
         if (!errors.isEmpty() && billing.enabled()) {
             billing = new FareTable.Billing(false, billing.freeLines(), billing.minimum(), billing.transferWindowSeconds(),
                     billing.transferDiscount(), billing.transferDiscountPercent());
         }
-        return new ReadResult(new FareTable(currency, formula, zones, zoneFares, pairs, billing, pricing, calculation), errors);
+        return new ReadResult(new FareTable(currency, formula, zones, zoneFares, pairs, billing, pricing, calculation,
+                lineFares), errors);
     }
 
     private static FareTable.Billing billing(@Nullable ConfigurationSection section, List<String> errors) {
@@ -210,7 +227,9 @@ public final class FareCodec {
                 number(section, "per-change", 0, errors),
                 bands,
                 number(section, "round-to", 0, errors),
-                number(section, "minimum", 0, errors));
+                number(section, "minimum", 0, errors),
+                number(section, "per-100-blocks", 0, errors),
+                bool(section, "count-passed-stops", false, errors));
     }
 
     private static @Nullable ConfigurationSection section(ConfigurationSection parent, String key, List<String> errors) {
@@ -289,6 +308,9 @@ public final class FareCodec {
                 "  Free lines are excluded. Transfer discounts apply to the next paid line's contribution;",
                 "  rounding and the higher of formula.minimum and billing.minimum apply to the total.",
                 "  Do not reuse a generated total-fare matrix as per-hop supplements.",
+                "  distance = distance band + per-100-blocks of the track ridden + the fares of the lines ridden.",
+                "  count-passed-stops: an express costs as many stops as the trains of its line that call there.",
+                "line-fares: a line dearer than the others: boarding once per ride on it, and per-100-blocks.",
                 "billing: automatic fares, charged through Vault when a journey ends (/atcs fare billing).",
                 "  Rides on free-lines cost nothing. Changing to another paid line within",
                 "  transfer-window-seconds takes transfer-discount-percent, then transfer-discount, off",
@@ -324,6 +346,13 @@ public final class FareCodec {
         root.set("formula.distance-bands", bands);
         root.set("formula.round-to", formula.roundTo());
         root.set("formula.minimum", formula.minimum());
+        root.set("formula.per-100-blocks", formula.per100Blocks());
+        root.set("formula.count-passed-stops", formula.countPassed());
+        root.createSection("line-fares");
+        table.lineFares().forEach((line, fare) -> {
+            root.set("line-fares." + line + ".boarding", fare.boarding());
+            root.set("line-fares." + line + ".per-100-blocks", fare.per100Blocks());
+        });
         root.createSection("zones");
         table.zones().forEach((station, zone) -> root.set("zones." + station, zone));
         root.createSection("zone-fares");

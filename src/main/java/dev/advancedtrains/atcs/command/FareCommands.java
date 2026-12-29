@@ -78,10 +78,15 @@ final class FareCommands {
                                 : index == 1 ? zoneNames(support) : List.of()),
                 leaf("zonefare", MANAGE, "<zone> <zone> <fare|none>", "The fare between two zones (a zone with itself too)",
                         context -> zoneFare(support, context), (context, index) -> index <= 1 ? zoneNames(support) : List.of("none")),
-                leaf("formula", MANAGE, "<flat|per-stop|per-change|round-to|minimum> <value>",
+                leaf("formula", MANAGE, "<flat|per-stop|per-change|per-100-blocks|count-passed-stops|round-to|minimum> <value>",
                         "Set a part of the formula; distance bands are edited in fares.yml",
                         context -> formula(support, context), (context, index) -> index == 0
-                                ? List.of("flat", "per-stop", "per-change", "round-to", "minimum") : List.of()),
+                                ? List.of("flat", "per-stop", "per-change", "per-100-blocks", "count-passed-stops", "round-to", "minimum")
+                                : index == 1 && context.argOr(0, "").equalsIgnoreCase("count-passed-stops") ? List.of("on", "off") : List.of()),
+                leaf("line", MANAGE, "<line> <boarding|none> [per-100-blocks]",
+                        "What a line costs on top of the formula: once per ride on it, and for every 100 blocks",
+                        context -> lineFare(support, context),
+                        (context, index) -> index == 0 ? support.lineIds() : index == 1 ? List.of("none") : List.of()),
                 leaf("currency", MANAGE, "<symbol>", "The symbol shown with fares, for example $", context -> {
                     String symbol = context.arg(0);
                     edit(support, context, table -> table.withCurrency(symbol), "Fares are now shown as " + symbol);
@@ -458,8 +463,11 @@ final class FareCommands {
         }
         FareTable.Formula formula = table.formula();
         sender.sendMessage(Chat.field("Formula", "flat " + table.format(formula.flat()) + ", per stop " + table.format(formula.perStop())
-                + ", per change " + table.format(formula.perChange()) + ", " + formula.bands().size() + " distance band(s), rounded to "
+                + ", per change " + table.format(formula.perChange()) + ", per 100 blocks " + table.format(formula.per100Blocks()) + ", "
+                + formula.bands().size() + " distance band(s), " + (formula.countPassed() ? "passed stops count, " : "") + "rounded to "
                 + (formula.roundTo() > 0 ? table.format(formula.roundTo()) : "nothing") + ", minimum " + table.format(formula.minimum())));
+        sender.sendMessage(Chat.field("Dearer lines", table.lineFares().isEmpty() ? "none" : String.join("; ", table.lineFares().entrySet().stream()
+                .map(entry -> entry.getKey() + " " + describe(table, entry.getValue())).toList())));
         sender.sendMessage(Chat.field("Zones", table.zones().isEmpty() ? "none" : table.zones().size() + " stations in "
                 + new TreeSet<>(table.zones().values()).size() + " zones, " + table.zoneFares().size() + " zone fares"));
         sender.sendMessage(Chat.field("Explicit pairs", table.pairs().size() + " (" + table.keptPairs() + " set by hand)"));
@@ -573,16 +581,37 @@ final class FareCommands {
 
     private static void formula(Support support, CommandContext context) throws CommandError {
         String part = context.arg(0).toLowerCase(Locale.ROOT);
+        if (part.equals("count-passed-stops")) {
+            boolean on = onOff(context.arg(1));
+            edit(support, context, table -> table.withFormula(new FareTable.Formula(table.formula().flat(), table.formula().perStop(),
+                            table.formula().perChange(), table.formula().bands(), table.formula().roundTo(), table.formula().minimum(),
+                            table.formula().per100Blocks(), on)),
+                    on ? "An express now costs as many stops as the trains of its line that call everywhere" : "Only stops a train calls at count");
+            return;
+        }
         double value = fare(context.arg(1));
         UnaryOperator<FareTable.Formula> change = switch (part) {
-            case "flat" -> f -> new FareTable.Formula(value, f.perStop(), f.perChange(), f.bands(), f.roundTo(), f.minimum());
-            case "per-stop" -> f -> new FareTable.Formula(f.flat(), value, f.perChange(), f.bands(), f.roundTo(), f.minimum());
-            case "per-change" -> f -> new FareTable.Formula(f.flat(), f.perStop(), value, f.bands(), f.roundTo(), f.minimum());
-            case "round-to" -> f -> new FareTable.Formula(f.flat(), f.perStop(), f.perChange(), f.bands(), value, f.minimum());
-            case "minimum" -> f -> new FareTable.Formula(f.flat(), f.perStop(), f.perChange(), f.bands(), f.roundTo(), value);
-            default -> throw new CommandError("The part must be flat, per-stop, per-change, round-to or minimum");
+            case "flat" -> f -> new FareTable.Formula(value, f.perStop(), f.perChange(), f.bands(), f.roundTo(), f.minimum(), f.per100Blocks(), f.countPassed());
+            case "per-stop" -> f -> new FareTable.Formula(f.flat(), value, f.perChange(), f.bands(), f.roundTo(), f.minimum(), f.per100Blocks(), f.countPassed());
+            case "per-change" -> f -> new FareTable.Formula(f.flat(), f.perStop(), value, f.bands(), f.roundTo(), f.minimum(), f.per100Blocks(), f.countPassed());
+            case "round-to" -> f -> new FareTable.Formula(f.flat(), f.perStop(), f.perChange(), f.bands(), value, f.minimum(), f.per100Blocks(), f.countPassed());
+            case "minimum" -> f -> new FareTable.Formula(f.flat(), f.perStop(), f.perChange(), f.bands(), f.roundTo(), value, f.per100Blocks(), f.countPassed());
+            case "per-100-blocks" -> f -> new FareTable.Formula(f.flat(), f.perStop(), f.perChange(), f.bands(), f.roundTo(), f.minimum(), value, f.countPassed());
+            default -> throw new CommandError("The part must be flat, per-stop, per-change, per-100-blocks, count-passed-stops, round-to or minimum");
         };
         edit(support, context, table -> table.withFormula(change.apply(table.formula())), "Formula: " + part + " is now " + value);
+    }
+
+    private static void lineFare(Support support, CommandContext context) throws CommandError {
+        boolean none = context.arg(1).equalsIgnoreCase("none");
+        String line = none ? Support.id("line", context.arg(0)) : support.line(context.arg(0)).id();
+        FareTable.LineFare fare = none ? null : new FareTable.LineFare(fare(context.arg(1)), fare(context.argOr(2, "0")));
+        edit(support, context, table -> table.withLineFare(line, fare), none ? "Line " + line + " costs what the others cost"
+                : "Line " + line + " costs " + describe(support.fares.store().table(), fare) + " on top");
+    }
+
+    private static String describe(FareTable table, FareTable.LineFare fare) {
+        return table.format(fare.boarding()) + " a ride and " + table.format(fare.per100Blocks()) + " per 100 blocks";
     }
 
     private static double fare(String text) throws CommandError {

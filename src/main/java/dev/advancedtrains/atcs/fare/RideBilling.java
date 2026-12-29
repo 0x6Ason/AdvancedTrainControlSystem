@@ -163,6 +163,35 @@ public final class RideBilling {
     }
 
     /**
+     * Whether a player may board a train here: as {@link #admission(UUID, String, long)}, and with enough
+     * money for the ride to the next stop, on top of the journey they are continuing.
+     *
+     * @param index the stop of {@code service} the ride begins at
+     */
+    public @Nullable Refusal admission(UUID player, Service service, int index, long now) throws IOException {
+        String line = service.key().lineId();
+        Refusal refusal = admission(player, line, now);
+        if (refusal != null || !active() || tariffs.get().billing().freeLines().contains(line)) {
+            return refusal;
+        }
+        int next = service.nextCallingIndex(index);
+        Way way = next < 0 ? null : way(service, index, next);
+        if (way == null) {
+            return null;
+        }
+        String station = service.stop(index).stationId();
+        Ride before = state.rides().get(player);
+        boolean continued = before != null && before.legs().size() < MAX_LEGS && connects(before, station, now);
+        FareTable table = continued ? tariff(before) : tariffs.get();
+        List<FareCalculator.RideLeg> legs = new ArrayList<>(continued ? before.legs() : List.of());
+        List<String> path = new ArrayList<>(List.of(station));
+        path.addAll(way.stations());
+        legs.add(new FareCalculator.RideLeg(line, station, path.getLast(), way.stops(), way.blocks(), path));
+        double fare = calculator(table).quoteRide(legs).fare();
+        return fare <= 0 || payment.has(player, fare) ? null : new Refusal(Reason.BALANCE, fare, table.currency(), null);
+    }
+
+    /**
      * A player sat down on a train running {@code service}.
      *
      * @param index   the stop of {@code service} the train last reached, or -1 before the first one
@@ -228,47 +257,51 @@ public final class RideBilling {
             }
             List<FareCalculator.RideLeg> legs = new ArrayList<>(ride.legs());
             FareCalculator.RideLeg last = legs.removeLast();
-            int stops = 0;
-            double blocks = 0;
-            boolean reached = false;
-            List<String> visited = new ArrayList<>();
-            int cursor = ride.lastIndex();
-            for (int step = 0; step < service.size() && cursor >= 0 && cursor < service.size(); step++) {
-                double distance = measure.segmentBlocks(service, cursor).orElse(0);
-                if (Double.isFinite(distance) && distance > 0) {
-                    blocks += distance;
-                }
-                cursor = service.nextIndex(cursor);
-                if (cursor < 0) {
-                    break;
-                }
-                visited.add(service.stop(cursor).stationId());
-                if (service.stop(cursor).stops()) {
-                    stops++;
-                }
-                if (cursor == index) {
-                    reached = true;
-                    break;
-                }
-            }
-            if (!reached) {
+            Way way = way(service, ride.lastIndex(), index);
+            if (way == null) {
                 // Boarded before the first stop, or the train left its route: count this stop alone,
                 // never a distance that was not seen.
-                stops = station.equals(last.to()) || !service.stop(index).stops() ? 0 : 1;
-                blocks = 0;
-                visited.clear();
-                if (!station.equals(last.to())) {
-                    visited.add(station);
-                }
+                boolean here = station.equals(last.to());
+                way = new Way(here || !service.stop(index).stops() ? 0 : 1, 0, here ? List.of() : List.of(station));
             }
             List<String> path = new ArrayList<>(last.path());
-            path.addAll(visited);
+            path.addAll(way.stations());
             legs.add(new FareCalculator.RideLeg(last.line(), last.from(), station,
-                    Math.addExact(last.stops(), stops), last.blocks() + blocks, path));
+                    Math.addExact(last.stops(), way.stops()), last.blocks() + way.blocks(), path));
             state.rides().put(ride.player(), new Ride(ride.id(), ride.player(), ride.name(), ride.train(),
                     ride.service(), index, at, ride.startedAt(), 0, ride.tariff(), legs));
             dirty = true;
         }
+    }
+
+    /** What lies between two stops of a service: calling stops and stations up to the last one, and the track. */
+    private record Way(int stops, double blocks, List<String> stations) {
+    }
+
+    /** The way on from one stop to another, at most a lap; null when the train does not get there. */
+    private @Nullable Way way(Service service, int from, int to) {
+        int stops = 0;
+        double blocks = 0;
+        List<String> stations = new ArrayList<>();
+        int cursor = from;
+        for (int step = 0; step < service.size() && cursor >= 0 && cursor < service.size(); step++) {
+            double distance = measure.segmentBlocks(service, cursor).orElse(0);
+            if (Double.isFinite(distance) && distance > 0) {
+                blocks += distance;
+            }
+            cursor = service.nextIndex(cursor);
+            if (cursor < 0) {
+                return null;
+            }
+            stations.add(service.stop(cursor).stationId());
+            if (service.stop(cursor).stops()) {
+                stops++;
+            }
+            if (cursor == to) {
+                return new Way(stops, blocks, stations);
+            }
+        }
+        return null;
     }
 
     /** A train changed service with its riders aboard, for example continuing as the return service. */
@@ -296,13 +329,30 @@ public final class RideBilling {
         }
     }
 
-    /** A player got off; the journey is charged once the transfer window closes. Returns the journey. */
+    /** A player got off at a stop; the journey is charged once the transfer window closes. Returns the journey. */
     public Optional<Ride> leave(UUID player, long now) {
+        return leave(player, now, 0);
+    }
+
+    /**
+     * A player got off, perhaps between two stops: then they pay for the track they rode since the last one, and for
+     * the stop they were on the way to. Otherwise jumping off just before a station would make the way there free.
+     *
+     * @param blocks how far the train had come from its last stop, or 0 when it had not left it
+     */
+    public Optional<Ride> leave(UUID player, long now, double blocks) {
         Ride ride = state.rides().get(player);
         if (ride == null || ride.train() == null) {
             return Optional.empty();
         }
         Ride off = left(ride, now);
+        if (Double.isFinite(blocks) && blocks > 0) {
+            List<FareCalculator.RideLeg> legs = new ArrayList<>(ride.legs());
+            String line = legs.getLast().line();
+            legs.add(new FareCalculator.RideLeg(line, ride.destination(), ride.destination(), 1, blocks));
+            off = new Ride(off.id(), off.player(), off.name(), null, off.service(), off.lastIndex(), off.visitAt(),
+                    off.startedAt(), off.expiresAt(), off.tariff(), legs);
+        }
         state.rides().put(player, off);
         dirty = true;
         return Optional.of(off);

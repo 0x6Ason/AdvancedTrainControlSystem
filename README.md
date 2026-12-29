@@ -731,8 +731,17 @@ built from three kinds of price:
 - **Zones**: each station in a zone (`zones: {main: 1, golden-beach: 2}`) and a fare per pair of
   zones (`zone-fares: {1-2: 8, 1-1: 4}`).
 - **Formula**: `flat` + `per-stop` for each stop travelled past + `per-change` for each change of
-  train + a `distance-bands` part over the track distance, rounded to `round-to` and never under
-  `minimum`.
+  train + a `distance-bands` part over the track distance + `per-100-blocks` of track, rounded to
+  `round-to` and never under `minimum`.
+
+Two settings are for railways where trains of a different kind share the work:
+
+- **Dearer lines** (`line-fares: {b: {boarding: 10, per-100-blocks: 1}}`): what a line costs on top,
+  once per ride on it and for every 100 blocks. A long-distance line stops so seldom that the price
+  per stop alone makes it the cheapest way to go far.
+- **Expresses** (`count-passed-stops: true` in the formula): an express costs as many stops as the
+  trains of its line that call everywhere, so the faster train is not the cheaper one. It works for
+  stops a service lists as passed and for those it leaves out.
 
 `/atcs fare pricing <rule>` decides how they make a fare:
 
@@ -760,6 +769,8 @@ of; `/atcs fare receipt <receipt>` shows the whole calculation and route.
 ```
 /atcs fare formula flat 2
 /atcs fare formula per-stop 0.5
+/atcs fare formula count-passed-stops on
+/atcs fare line b 10 1
 /atcs fare zone main 1
 /atcs fare zonefare 1 2 8
 /atcs fare set main golden-beach 12
@@ -819,8 +830,11 @@ then starts a new journey.
 - **Minimum**: the least a paid journey costs, even boarding and leaving at the same station. With
   `legacy` pricing, coming back to the station the journey began from starts a new journey, so a
   return trip is two; with the other rules it is one journey priced over the whole route.
-- **Paying**: a player who cannot afford the minimum is kept off paid trains, and so is one who
-  still owes a fare that could not be taken; it is collected when they next board with the money.
+- **Getting off between stops** (jumping off, teleporting away, leaving the server) costs the track
+  ridden since the last stop and the stop the train was on its way to.
+- **Paying**: a player who cannot afford the minimum, or the ride to the next stop, is kept off paid
+  trains, and so is one who still owes a fare that could not be taken; it is collected when they next
+  board with the money.
 - **Prices** are fixed when a journey begins; a change to `fares.yml` applies to journeys that begin
   after it.
 

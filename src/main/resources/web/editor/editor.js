@@ -1271,9 +1271,18 @@
       + '<div class="group-head"><span>' + (legacy ? 'Formula fallback' : 'Component rates') + '</span></div>'
       + '<p class="hint">Blank removes a rate; it is not an explicit zero. These rates supply the money amounts used by the fare rule.</p><div class="grid three">'
       + [['flat', 'Base', 'base: once per journey.'], ['per-stop', 'Per stop', 'stops: the rate multiplied by calling stops travelled.'], ['per-change', 'Per change', 'changes: the rate multiplied by changes.'],
+        ['per-100-blocks', 'Per 100 blocks', 'distance: the rate for the track ridden, added to a distance band.'],
         ['round-to', 'Round to', 'Applied after discounts, outside the expression.'], ['minimum', 'Formula minimum', 'A floor, not a cap. The higher of this and the billing minimum applies last.']].map(function (k) {
         return field(k[1] + ' (' + cur + ')', '<input type="text" inputmode="decimal" data-doc="fares" data-path="' + path(['formula', k[0]]) + '" data-kind="number" value="' + esc(numberText(formula[k[0]])) + '" placeholder="0">', { hint: k[2] });
       }).join('') + '</div>'
+      + '<label class="check"><input type="checkbox" data-act-change="fare-count-passed"' + (formula['count-passed-stops'] ? ' checked' : '') + '> An express costs as many stops as the trains of its line that call everywhere</label>'
+      + '<div class="field"><span>Dearer lines</span><table class="table"><thead><tr><th>Line</th><th>Per ride (' + esc(cur) + ')</th><th>Per 100 blocks (' + esc(cur) + ')</th></tr></thead><tbody>'
+      + fareLineIds().map(function (id) {
+        var own = (f['line-fares'] || {})[id] || {};
+        return '<tr><td class="name">' + esc(lineView(id).name) + '</td>' + ['boarding', 'per-100-blocks'].map(function (part) {
+          return '<td class="narrow"><input type="text" class="input" inputmode="decimal" data-doc="fares" data-path="' + path(['line-fares', id, part]) + '" data-kind="number" value="' + esc(numberText(own[part])) + '" placeholder="0" aria-label="' + esc(lineView(id).name + ', ' + (part === 'boarding' ? 'per ride' : 'per 100 blocks')) + '"></td>';
+        }).join('') + '</tr>';
+      }).join('') + '</tbody></table><small class="hint">What a line costs on top of the other rates, for example a long-distance line with few stops. It is part of the distance amount.</small></div>'
       + '<div class="field"><span>Distance bands</span><table class="table"><thead><tr><th>Up to, blocks</th><th>Adds (' + esc(cur) + ')</th><th></th></tr></thead><tbody>'
       + (formula['distance-bands'] || []).map(function (band, i) {
         return '<tr><td><input type="text" class="input" inputmode="decimal" data-doc="fares" data-path="' + path(['formula', 'distance-bands', i, 'up-to']) + '" data-kind="number" value="' + esc(numberText(band['up-to'])) + '" placeholder="any distance"></td>'
@@ -2666,6 +2675,9 @@
     'fare-ride-laps': function (node) {
       state.farePreview.rides[+data(node, 'ride')].laps = node.value === '' ? '' : Number(node.value);
       invalidateFarePreview(); refreshFarePreview();
+    },
+    'fare-count-passed': function (node) {
+      edit(function () { setPath(state.faresDoc, ['formula', 'count-passed-stops'], node.checked); }, { noMap: true });
     },
     'fare-free-line': function (node) {
       var id = data(node, 'id');

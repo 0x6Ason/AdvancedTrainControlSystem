@@ -68,8 +68,8 @@ public final class TrainCartsTrains implements TrainSource, TrainSpawner {
 
     @Override
     public Optional<TrainHandle> trainOf(Player player) {
-        Entity vehicle = player.getVehicle();
-        if (vehicle != null) {
+        // Someone on an animal in a cart rides the train as well.
+        for (Entity vehicle = player.getVehicle(); vehicle != null; vehicle = vehicle.getVehicle()) {
             MinecartGroup group = MinecartGroupStore.get(vehicle);
             if (group != null && usable(group)) {
                 return Optional.of(new TrainCartsTrain(group));
