@@ -10,6 +10,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 
 /**
@@ -18,10 +19,13 @@ import java.util.logging.Logger;
  */
 public final class Messages {
     private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
+    /** Durations below this many seconds are formatted once and kept. */
+    private static final long KEPT_DURATIONS = 3600;
 
     private final Map<String, String> templates;
     private final Map<String, List<String>> layouts;
     private final Logger logger;
+    private final Map<Long, Component> durations = new ConcurrentHashMap<>();
 
     private Messages(Map<String, String> templates, Map<String, List<String>> layouts, Logger logger) {
         this.templates = templates;
@@ -63,6 +67,11 @@ public final class Messages {
     /** Formats a duration in seconds with the {@code time.*} templates. */
     public Component duration(double totalSeconds) {
         long seconds = Math.max(0, Math.round(totalSeconds));
+        // Every board and variable shows the same few times again and again.
+        return seconds < KEPT_DURATIONS ? durations.computeIfAbsent(seconds, this::formatDuration) : formatDuration(seconds);
+    }
+
+    private Component formatDuration(long seconds) {
         if (seconds < 60) {
             return render("time.seconds", Placeholder.unparsed("seconds", Long.toString(seconds)));
         }

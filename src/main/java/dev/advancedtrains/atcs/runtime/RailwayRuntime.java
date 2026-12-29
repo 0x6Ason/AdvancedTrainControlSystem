@@ -425,6 +425,8 @@ public final class RailwayRuntime implements TrainApi {
     private EtaCalculator eta;
     private @Nullable MapLayer map;
     private @Nullable SignLinkPublisher signLink;
+    /** Whose turn it is on the boards: a tick of the refresh time. */
+    private int boardTurn;
     private boolean mapDirty = true;
     private @Nullable WebSite web;
     private boolean webDirty = true;
@@ -594,8 +596,7 @@ public final class RailwayRuntime implements TrainApi {
     private void schedule() {
         tasks.add(plugin.getServer().getScheduler().runTaskTimer(plugin, this::checkApproaches, 10L, 10L));
         tasks.add(plugin.getServer().getScheduler().runTaskTimer(plugin, this::refreshPassengers, 20L, 20L));
-        long boardTicks = settings.boards().refreshTicks();
-        tasks.add(plugin.getServer().getScheduler().runTaskTimer(plugin, this::refreshBoards, boardTicks, boardTicks));
+        tasks.add(plugin.getServer().getScheduler().runTaskTimer(plugin, this::refreshBoards, 1L, 1L));
         long mapTicks = settings.blueMap().trainRefreshTicks();
         tasks.add(plugin.getServer().getScheduler().runTaskTimer(plugin, this::refreshMap, 40L, mapTicks));
         long saveTicks = settings.timing().saveIntervalMinutes() * 60L * 20L;
@@ -603,6 +604,9 @@ public final class RailwayRuntime implements TrainApi {
         tasks.add(plugin.getServer().getScheduler().runTaskTimer(plugin, this::expireJourneys, 1200L, 1200L));
         long fleetTicks = settings.spawning().checkSeconds() * 20L;
         tasks.add(plugin.getServer().getScheduler().runTaskTimer(plugin, this::fleetTick, 60L, fleetTicks));
+        if (!settings.trains().blockCollisions()) {
+            tasks.add(plugin.getServer().getScheduler().runTaskTimer(plugin, this::watchRails, 1L, 1L));
+        }
         if (web != null) {
             long webTicks = settings.web().refreshSeconds() * 20L;
             tasks.add(plugin.getServer().getScheduler().runTaskTimer(plugin, this::refreshWeb, 40L, webTicks));
@@ -620,6 +624,7 @@ public final class RailwayRuntime implements TrainApi {
             if (!train.keepsChunksLoaded() && keepsChunksLoaded(train.info(), network)) {
                 train.keepChunksLoaded(true);
             }
+            lighten(train, network);
         }
         for (TrainSource.Relaunch relaunch : trains.relaunchStranded(this::hasService, train -> standingAtLeast(train, STRANDED_AFTER))) {
             relaunched(relaunch.train(), "stood with nothing to move it; " + relaunch.how().describe());
@@ -737,6 +742,36 @@ public final class RailwayRuntime implements TrainApi {
         }
         return settings.trains().keepChunksLoaded()
                 || network.service(service.get()).map(found -> found.fleet() != null).orElse(false);
+    }
+
+    /**
+     * Leaves out what a train on a service does not need, as configured: looking for blocks in the
+     * way while it is on its rails, and running everything in the chunks it keeps loaded.
+     */
+    private void lighten(TrainHandle train, Network network) {
+        AtcsSettings.Trains rules = settings.trains();
+        boolean less = rules.chunkSimulation() != AtcsSettings.ChunkSimulation.FULL;
+        if (rules.blockCollisions() && !less || ServiceResolver.resolve(train.info(), network).isEmpty()) {
+            return;
+        }
+        if (!rules.blockCollisions()) {
+            train.blockCollisions(train.derailed());
+        }
+        if (less) {
+            train.simulateChunks(rules.chunkSimulation());
+        }
+    }
+
+    /**
+     * A train that left its rails has to land on something: its carts look for blocks again. Looked
+     * at every tick, because a cart that has sunk into the ground by then falls through it.
+     */
+    private void watchRails() {
+        for (TrainHandle train : trains.loadedTrains()) {
+            if (train.derailed() && ServiceResolver.resolve(train.info(), store.network()).isPresent()) {
+                train.blockCollisions(true);
+            }
+        }
     }
 
     /**
@@ -902,6 +937,7 @@ public final class RailwayRuntime implements TrainApi {
         if (rules.keepChunksLoaded() && !train.keepsChunksLoaded()) {
             train.keepChunksLoaded(true);
         }
+        lighten(train, store.network());
         if (!rules.rename() || !train.hasGeneratedName()) {
             return;
         }
@@ -2305,8 +2341,28 @@ public final class RailwayRuntime implements TrainApi {
         }
     }
 
+    /**
+     * Refreshes the boards, sign texts and displays. Every station has its turn once per refresh
+     * time, each on another tick, so the work never comes all at once. Signs wait while nobody is
+     * online to read them. The displays go together and always: they only draw for who is near, and
+     * what never changes is drawn ahead, so the first player does not wait for it.
+     */
     private void refreshBoards() {
+        int turns = settings.boards().refreshTicks();
+        int turn = boardTurn = (boardTurn + 1) % turns;
         Network network = store.network();
+        Set<String> stations = new HashSet<>();
+        if (!plugin.getServer().getOnlinePlayers().isEmpty()) {
+            int index = 0;
+            for (String station : network.stations().keySet()) {
+                if (index++ % turns == turn) {
+                    stations.add(station);
+                }
+            }
+        }
+        if (turn != 0 && stations.isEmpty()) {
+            return;
+        }
         DisplayService displayService = displays;
         if (network.boards().isEmpty() && signLink == null && (displayService == null || network.displays().isEmpty())) {
             return;
@@ -2314,13 +2370,13 @@ public final class RailwayRuntime implements TrainApi {
         Collection<JourneySnapshot> journeys = tracker.snapshots();
         Map<String, List<Departures.Departure>> byStation = new HashMap<>();
         try {
-            boards.update(network, messages, (Board board, Integer count) -> departures(
+            boards.update(network, messages, stations::contains, (Board board, Integer count) -> departures(
                     board.stationId(), board::includesPlatform, journeys).stream().limit(count).toList());
             if (signLink != null) {
-                signLink.publish(network, messages, settings.signLink().departuresPerStation(), stationId ->
+                signLink.publish(network, messages, settings.signLink().departuresPerStation(), stations::contains, stationId ->
                         byStation.computeIfAbsent(stationId, id -> departures(id, platform -> true, journeys)));
             }
-            if (displayService != null && !network.displays().isEmpty()) {
+            if (turn == 0 && displayService != null && !network.displays().isEmpty()) {
                 displayService.tick(network, messages, paths, new Locator(network), (stationId, platformFilter, count) ->
                         departures(stationId, platformFilter, journeys).stream().limit(count).toList());
             }

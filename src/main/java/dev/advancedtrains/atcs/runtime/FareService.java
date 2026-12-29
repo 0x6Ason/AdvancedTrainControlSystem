@@ -85,7 +85,7 @@ public final class FareService implements FareApi {
         root.put("configured", table.configured());
         Map<String, Map<String, Double>> matrix = new LinkedHashMap<>();
         if (table.configured()) {
-            FareCalculator calculator = calculator();
+            FareCalculator calculator = new FareCalculator(table, network, calculator().planner().remembering());
             List<Station> stations = new ArrayList<>(network.stations().values());
             for (int first = 0; first < stations.size(); first++) {
                 for (int second = first + 1; second < stations.size(); second++) {

@@ -205,6 +205,13 @@ fleet never counts a train that froze where nobody was. With
 and fleet spawn point. Together these replace
 force-loading the railway: `/forceload remove all` and the trains keep running.
 
+**A lighter railway.** With many trains, two settings save the most time per tick. With
+`trains.block-collisions: false` trains on a service stop looking for blocks in the way of every
+cart; a train that leaves its rails looks for them again at once, so it lands on the ground. With
+`trains.chunk-simulation: redstone` no mobs, crops or random ticks run in the chunks trains keep
+loaded where nobody is; near players everything runs as always. On a railway of 40 trains the two,
+with the other changes of 0.2.28, took the average tick from 39 to 24 ms.
+
 **Stuck trains.** A train on a service that stands for a minute with nothing to move it (no wait
 or launch queued in TrainCarts, no train ahead or switch it waits for), as a plugin reload, a stop
 that never launched it or a derailment can leave it, is launched onwards. If it still stands there

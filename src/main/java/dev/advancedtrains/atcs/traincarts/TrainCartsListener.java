@@ -76,8 +76,10 @@ public final class TrainCartsListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onGroupCreate(GroupCreateEvent event) {
         MinecartGroup group = event.getGroup();
-        if (!group.isEmpty()) {
-            // Settings TrainCarts reads while finishing the train must be in place right now.
+        if (!group.isEmpty() && !unloaded.contains(group.getProperties().getTrainName())) {
+            // Settings TrainCarts reads while finishing the train must be in place right now. A train
+            // that comes back with its chunks has its own already: one that was told to let go of its
+            // chunks, as another plugin does with parked trains, would hold them for good.
             runtime.trainCreating(new TrainCartsTrain(group));
         }
         // Wait a tick so a spawn sign has placed every cart and applied its properties.

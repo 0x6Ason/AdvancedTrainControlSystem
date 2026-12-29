@@ -55,16 +55,24 @@ public final class DepartureVariables {
                                              DoubleFunction<String> duration) {
         Map<String, String> values = new LinkedHashMap<>();
         for (Station station : network.stations().values()) {
-            if (network.servicesListing(station.id()).isEmpty()) {
-                continue;
-            }
-            List<Departures.Departure> upcoming = departures.apply(station.id());
-            fill(values, network, station.id(), null, upcoming, perList, duration);
-            for (Platform platform : station.platforms().values()) {
-                List<Departures.Departure> fromPlatform = upcoming.stream()
-                        .filter(departure -> platform.id().equals(departure.platformId())).toList();
-                fill(values, network, station.id(), platform.id(), fromPlatform, perList, duration);
-            }
+            values.putAll(values(network, station, perList, departures, duration));
+        }
+        return values;
+    }
+
+    /** The variables of one station; none when no service calls there. */
+    static Map<String, String> values(Network network, Station station, int perList,
+                                      Function<String, List<Departures.Departure>> departures, DoubleFunction<String> duration) {
+        Map<String, String> values = new LinkedHashMap<>();
+        if (network.servicesListing(station.id()).isEmpty()) {
+            return values;
+        }
+        List<Departures.Departure> upcoming = departures.apply(station.id());
+        fill(values, network, station.id(), null, upcoming, perList, duration);
+        for (Platform platform : station.platforms().values()) {
+            List<Departures.Departure> fromPlatform = upcoming.stream()
+                    .filter(departure -> platform.id().equals(departure.platformId())).toList();
+            fill(values, network, station.id(), platform.id(), fromPlatform, perList, duration);
         }
         return values;
     }

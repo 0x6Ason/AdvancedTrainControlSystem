@@ -147,12 +147,21 @@ public record AtcsSettings(
      * @param rename           name trains after their service when ATCS assigns one
      * @param nameFormat       with placeholders {@code <line>}, {@code <service>} and {@code <n>}
      * @param keepChunksLoaded switch TrainCarts' keep-chunks-loaded on for every train
+     * @param chunkSimulation  what runs in the chunks a train on a service keeps loaded
+     * @param blockCollisions  whether the carts of a train on a service look for blocks in their way
      * @param stuckTrains      what is done with a train on a service that stands with nothing to move it
      * @param stuckSeconds     how long such a train stands before it counts as stuck
      */
-    public record Trains(boolean rename, String nameFormat, boolean keepChunksLoaded, StuckTrains stuckTrains, int stuckSeconds) {
+    public record Trains(boolean rename, String nameFormat, boolean keepChunksLoaded, ChunkSimulation chunkSimulation,
+                         boolean blockCollisions, StuckTrains stuckTrains, int stuckSeconds) {
         public static final String DEFAULT_NAME_FORMAT = "<line>-<service>-<n>";
     }
+
+    /**
+     * What runs in the chunks a train keeps loaded where no player is: everything, only redstone, or
+     * nothing at all. Near players the game runs everything either way.
+     */
+    public enum ChunkSimulation { FULL, REDSTONE, NONE }
 
     /** What happens to a stuck train: only named in the console, sent on, or sent on and then taken away. */
     public enum StuckTrains { REPORT, RESTART, REMOVE }
@@ -283,6 +292,8 @@ public record AtcsSettings(
                 reader.bool("trains.rename", true),
                 reader.string("trains.name-format", Trains.DEFAULT_NAME_FORMAT),
                 reader.bool("trains.keep-chunks-loaded", false),
+                reader.enumeration("trains.chunk-simulation", ChunkSimulation.FULL, ChunkSimulation.class),
+                reader.bool("trains.block-collisions", true),
                 reader.enumeration("trains.stuck-trains", StuckTrains.REMOVE, StuckTrains.class),
                 reader.integer("trains.stuck-seconds", 60, 15, 3600));
         Spawning spawning = new Spawning(

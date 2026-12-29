@@ -1,5 +1,6 @@
 package dev.advancedtrains.atcs.runtime;
 
+import dev.advancedtrains.atcs.config.AtcsSettings;
 import dev.advancedtrains.atcs.network.ServiceKey;
 import dev.advancedtrains.atcs.operation.TrainInfo;
 import org.bukkit.Location;
@@ -53,6 +54,19 @@ public interface TrainHandle {
 
     /** Switches TrainCarts' keep-chunks-loaded on or off for the train. */
     void keepChunksLoaded(boolean keep);
+
+    /** Sets what runs in the chunks the train keeps loaded; nothing changes for one that keeps none. */
+    default void simulateChunks(AtcsSettings.ChunkSimulation simulation) {
+    }
+
+    /** Whether any cart has left the rails. */
+    default boolean derailed() {
+        return false;
+    }
+
+    /** Switches on or off that the carts look for blocks in their way. */
+    default void blockCollisions(boolean on) {
+    }
 
     /** What moves or keeps the train right now, in a few words, for people looking into a stuck train. */
     default String activity() {

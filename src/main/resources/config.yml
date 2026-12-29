@@ -147,6 +147,16 @@ trains:
   # when it is off: a fleet counts every train of its service, so one frozen where nobody is
   # would keep the fleet from ever sending a replacement.
   keep-chunks-loaded: false
+  # What runs in those chunks while no player is near. full: everything, as TrainCarts does it.
+  # redstone: redstone, but no mobs, crops or random ticks. none: nothing. Trains run the same
+  # with all three, and near players the game runs everything anyway. On a long railway redstone
+  # saves a good part of the tick; use none only if no redstone beside the track has to work.
+  chunk-simulation: full
+  # TrainCarts looks for blocks in the way of every cart, several times a tick at speed. A train
+  # on rails never needs it, and with many trains it is the most expensive thing they do. false:
+  # trains on a service stop looking, and look again as soon as one leaves the rails. Keep it on
+  # if your trains are meant to be stopped by a block on the track.
+  block-collisions: true
   # A train on a service is stuck when it has stood for stuck-seconds with nothing to move it on:
   # TrainCarts has no wait or launch queued for it, and it waits for no train ahead, switch or
   # speed limit. A stop that never launched it, a plugin reload or a derailment can leave a train

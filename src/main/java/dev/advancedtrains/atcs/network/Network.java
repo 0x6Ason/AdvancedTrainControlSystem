@@ -35,6 +35,7 @@ public final class Network {
     private final Map<BlockPos, ServiceKey> spawnSigns;
     private final Map<ServiceKey, Service> services;
     private final Map<String, List<Line>> linesByStation;
+    private final Map<String, List<Service>> servicesByStation;
     private final List<String> issues;
 
     private Network(Builder builder) {
@@ -67,11 +68,13 @@ public final class Network {
 
         Map<ServiceKey, Service> serviceIndex = new LinkedHashMap<>();
         Map<String, Set<Line>> callingLines = new HashMap<>();
+        Map<String, Set<Service>> listing = new HashMap<>();
         for (Line line : lines.values()) {
             for (Service service : line.services().values()) {
                 serviceIndex.put(service.key(), service);
                 for (int index = 0; index < service.size(); index++) {
                     Stop stop = service.stop(index);
+                    listing.computeIfAbsent(stop.stationId(), ignored -> new LinkedHashSet<>()).add(service);
                     Station station = stations.get(stop.stationId());
                     if (station == null) {
                         problems.add("Service " + service.key() + " stop " + (index + 1)
@@ -111,6 +114,9 @@ public final class Network {
         Map<String, List<Line>> byStation = new HashMap<>();
         callingLines.forEach((stationId, set) -> byStation.put(stationId, List.copyOf(set)));
         this.linesByStation = Collections.unmodifiableMap(byStation);
+        Map<String, List<Service>> servicesAt = new HashMap<>();
+        listing.forEach((stationId, set) -> servicesAt.put(stationId, List.copyOf(set)));
+        this.servicesByStation = Collections.unmodifiableMap(servicesAt);
 
         Map<BlockPos, String> boardIndex = new HashMap<>();
         for (Board board : boards.values()) {
@@ -330,9 +336,7 @@ public final class Network {
 
     /** Services that list the station, as a stop or a pass. */
     public List<Service> servicesListing(String stationId) {
-        return services.values().stream()
-                .filter(service -> service.stops().stream().anyMatch(stop -> stop.stationId().equals(stationId)))
-                .toList();
+        return servicesByStation.getOrDefault(stationId, List.of());
     }
 
     public List<String> issues() {

@@ -1,13 +1,16 @@
 package dev.advancedtrains.atcs.fare;
 
 import dev.advancedtrains.atcs.network.Network;
+import dev.advancedtrains.atcs.network.PlatformRef;
 import dev.advancedtrains.atcs.network.Transfer;
+import dev.advancedtrains.atcs.operation.JourneyEvent;
 import dev.advancedtrains.atcs.operation.RouteMeasure;
 import dev.advancedtrains.atcs.operation.RoutePlanner;
 import dev.advancedtrains.atcs.operation.TravelTimes;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -65,6 +68,36 @@ class FareTest {
         assertEquals(2, rideThenWalk.legs().size(), rideThenWalk.legs().toString());
         assertEquals(0, rideThenWalk.changes(), "a walk is not a change of train");
         assertEquals(2, rideThenWalk.stops());
+    }
+
+    @Test
+    void aPlannerThatRemembersFindsTheSameRoutes() {
+        // A bigger railway: a loop both ways, an express, a branch and walks, with learned times that tie and differ.
+        Network city = network(9,
+                service("l/cw", "s1", "s2", "s3", "s4", "s5", "s1"), service("l/ccw", "s1", "s5", "s4", "s3", "s2", "s1"),
+                service("x/out", "s1", "s4", "s8"), service("x/back", "s8", "s4", "s1"),
+                service("b/out", "s3", "s6", "s7"), service("b/back", "s7", "s6", "s3")).toBuilder()
+                .transfer(new Transfer("s5", "s6", 45, true)).transfer(new Transfer("s7", "s8", 200, true)).build();
+        TravelTimes learned = new TravelTimes(0.3);
+        int seed = 7;
+        for (var service : city.services()) {
+            for (int index = 0; index + 1 < service.size(); index++) {
+                seed = seed * 31 % 101;
+                learned.record(new JourneyEvent.Arrived("learn", Instant.EPOCH, service.key(), index + 1,
+                        new PlatformRef(service.stop(index + 1).stationId(), "1"), false, index, Duration.ofSeconds(20 + seed)), city);
+            }
+        }
+        for (Network each : List.of(rails, withWalk, city)) {
+            RoutePlanner fresh = RoutePlanner.of(each, learned, measure);
+            RoutePlanner remembering = fresh.remembering();
+            for (String from : each.stations().keySet()) {
+                for (String to : each.stations().keySet()) {
+                    assertEquals(fresh.route(from, to), remembering.route(from, to), from + " to " + to);
+                }
+            }
+            assertEquals(Optional.empty(), remembering.route("s1", "nowhere"));
+        }
+        assertEquals(Optional.empty(), RoutePlanner.of(city, learned, measure).remembering().route("s1", "s9"), "nothing calls at s9");
     }
 
     @Test

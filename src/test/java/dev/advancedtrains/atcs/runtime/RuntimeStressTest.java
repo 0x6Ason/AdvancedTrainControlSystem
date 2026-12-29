@@ -129,6 +129,9 @@ class RuntimeStressTest {
         /** Standing with nothing to move it; whether a launch gets it going; how often it was launched. */
         boolean stuck;
         boolean canMove = true;
+        boolean offRails;
+        boolean looksForBlocks = true;
+        AtcsSettings.@Nullable ChunkSimulation simulated;
         int launches;
         List<Player> aboard = List.of();
 
@@ -229,6 +232,21 @@ class RuntimeStressTest {
 
         @Override
         public void keepChunksLoaded(boolean keep) {
+        }
+
+        @Override
+        public boolean derailed() {
+            return offRails;
+        }
+
+        @Override
+        public void blockCollisions(boolean on) {
+            looksForBlocks = on;
+        }
+
+        @Override
+        public void simulateChunks(AtcsSettings.ChunkSimulation simulation) {
+            simulated = simulation;
         }
 
         void standAt(String station, int stopIndex) {
@@ -1044,6 +1062,37 @@ class RuntimeStressTest {
         runtime.assign(l1, LOOP);
         assertTrue(l1.destination.equals("yard-east"), "its own destination is back: " + l1.destination);
         assertTrue(!ServiceResolver.isDepotBound(l1.tags), "and it is in service");
+        runtime.stop();
+    }
+
+    /** Trains on a service stop looking for blocks and run only redstone round them, until one leaves the rails. */
+    @Test
+    void trainsOnAServiceLeaveOutWhatTheyDoNotNeed() throws Exception {
+        start(network(5, service("5/cw", "s1:1", "s2:1", "s3:1", "s4:1").withCircular(true)), config -> {
+            config.set("trains.block-collisions", false);
+            config.set("trains.chunk-simulation", "redstone");
+        });
+        loopTrack();
+        FakeTrain ours = new FakeTrain("Ours", network.service(LOOP).orElseThrow(), 150, 4);
+        FakeTrain stray = new FakeTrain("Stray", network.service(LOOP).orElseThrow(), 300, -100);
+        trains.addAll(List.of(ours, stray));
+        runtime.assign(ours, LOOP);
+        tasks.get(6).run();
+        assertTrue(!ours.looksForBlocks, "a train on its rails does not look for blocks");
+        assertTrue(ours.simulated == AtcsSettings.ChunkSimulation.REDSTONE, "only redstone runs round it");
+        assertTrue(stray.looksForBlocks && stray.simulated == null, "a train on no service is left as it is");
+
+        ours.offRails = true;
+        stray.looksForBlocks = false;
+        stray.offRails = true;
+        tasks.get(7).run();
+        assertTrue(ours.looksForBlocks, "off the rails it has to land on something");
+        assertTrue(!stray.looksForBlocks, "someone else's train keeps what it was given");
+        tasks.get(6).run();
+        assertTrue(ours.looksForBlocks, "and it keeps looking while it is off them");
+        ours.offRails = false;
+        tasks.get(6).run();
+        assertTrue(!ours.looksForBlocks, "back on its rails it stops looking");
         runtime.stop();
     }
 

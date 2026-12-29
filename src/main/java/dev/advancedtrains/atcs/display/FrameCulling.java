@@ -150,6 +150,12 @@ public final class FrameCulling {
 
     void check() {
         now += PERIOD;
+        if (Bukkit.getOnlinePlayers().isEmpty()) {
+            // Nobody to show or hide anything for; what is managed is looked at again with the first player.
+            viewers.clear();
+            lastSeen.clear();
+            return;
+        }
         Set<BlockPos> current = new HashSet<>();
         List<Display> withFrames = new ArrayList<>();
         for (Display display : displays.get()) {

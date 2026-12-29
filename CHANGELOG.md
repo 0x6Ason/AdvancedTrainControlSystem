@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.28 (2026-12-29)
+
+This release makes a busy railway lighter for the server.
+
+### Added
+
+- `trains.block-collisions`: set to false, trains on a service do not look for blocks in the way of
+  every cart, which is one of the most expensive things a train does. A train that leaves its rails
+  looks for blocks again at once, so it lands on the ground. True by default.
+- `trains.chunk-simulation`: what runs in the chunks trains keep loaded. `full` (the default) runs
+  everything, `redstone` leaves out mobs, crops and random ticks, `none` only keeps them loaded.
+
+### Changed
+
+- The fares on the website are worked out with one search per station instead of one per pair of
+  stations. On a network of 34 stations this stopped the server for half a second every minute.
+- Departure boards on signs and SignLink texts are refreshed a few stations per tick instead of all
+  in one, only while someone is online, and signs only when a player is near enough to read them.
+
+### Fixed
+
+- A train that came back with its chunks had keep-chunks-loaded switched on again, even if another
+  plugin had switched it off, as for trains parked in a yard.
+
 ## 0.2.27 (2026-12-28)
 
 ### Fixed

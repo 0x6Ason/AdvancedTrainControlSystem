@@ -1,5 +1,6 @@
 package dev.advancedtrains.atcs.traincarts;
 
+import com.bergerkiller.bukkit.tc.CollisionMode;
 import com.bergerkiller.bukkit.tc.actions.Action;
 import com.bergerkiller.bukkit.tc.controller.MinecartGroup;
 import com.bergerkiller.bukkit.tc.controller.MinecartMember;
@@ -7,6 +8,8 @@ import com.bergerkiller.bukkit.tc.controller.status.TrainStatus;
 import com.bergerkiller.bukkit.tc.properties.TrainProperties;
 import com.bergerkiller.bukkit.tc.properties.TrainPropertiesStore;
 import com.bergerkiller.bukkit.tc.properties.standard.type.ChunkLoadOptions;
+import com.bergerkiller.bukkit.tc.properties.standard.type.CollisionOptions;
+import dev.advancedtrains.atcs.config.AtcsSettings;
 import dev.advancedtrains.atcs.network.ServiceKey;
 import dev.advancedtrains.atcs.operation.ServiceResolver;
 import dev.advancedtrains.atcs.operation.TrainInfo;
@@ -136,6 +139,43 @@ final class TrainCartsTrain implements TrainHandle {
     @Override
     public void keepChunksLoaded(boolean keep) {
         group.getProperties().parseSet("keepchunksloaded", Boolean.toString(keep));
+    }
+
+    @Override
+    public void simulateChunks(AtcsSettings.ChunkSimulation simulation) {
+        TrainProperties properties = group.getProperties();
+        ChunkLoadOptions options = properties.getChunkLoadOptions();
+        ChunkLoadOptions.Mode mode = switch (simulation) {
+            case FULL -> ChunkLoadOptions.Mode.FULL;
+            case REDSTONE -> ChunkLoadOptions.Mode.REDSTONE;
+            case NONE -> ChunkLoadOptions.Mode.MINIMAL;
+        };
+        if (options.mode() != ChunkLoadOptions.Mode.DISABLED && options.mode() != mode) {
+            properties.setChunkLoadOptions(options.withMode(mode));
+        }
+    }
+
+    @Override
+    public boolean derailed() {
+        if (group.isUnloaded()) {
+            return false;
+        }
+        for (MinecartMember<?> member : group) {
+            if (member.isDerailed()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public void blockCollisions(boolean on) {
+        TrainProperties properties = group.getProperties();
+        CollisionOptions before = properties.getCollision();
+        CollisionOptions after = before.cloneAndSetBlockMode(on ? CollisionMode.DEFAULT : CollisionMode.CANCEL);
+        if (!after.equals(before)) {
+            properties.setCollision(after);
+        }
     }
 
     @Override

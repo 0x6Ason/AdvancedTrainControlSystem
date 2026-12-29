@@ -7,25 +7,31 @@ import dev.advancedtrains.atcs.network.Network;
 import dev.advancedtrains.atcs.operation.Departures;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.Sign;
 import org.bukkit.block.sign.Side;
 import org.bukkit.block.sign.SignSide;
+import org.bukkit.entity.Player;
 
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.Predicate;
 import java.util.logging.Logger;
 
 /**
- * Writes departures onto board signs. A sign is only touched when its text changes and its chunk is
- * loaded; signs are never loaded or created by ATCS.
+ * Writes departures onto board signs. A sign is only touched when its text changes, its chunk is
+ * loaded and somebody is near enough to read it; signs are never loaded or created by ATCS.
  */
 public final class BoardService {
+    /** Clients draw the text of signs up to 64 blocks away; the rest is for somebody on their way there. */
+    private static final double READABLE = 96;
     private final Logger logger;
     private final Map<BlockPos, List<Component>> written = new HashMap<>();
     private final Set<BlockPos> warned = new HashSet<>();
@@ -35,11 +41,14 @@ public final class BoardService {
     }
 
     /**
+     * @param stations   the stations whose boards are written this time
      * @param departures departures for a board, soonest first
      */
-    public void update(Network network, Messages messages, BiFunction<Board, Integer, List<Departures.Departure>> departures) {
+    public void update(Network network, Messages messages, Predicate<String> stations,
+                       BiFunction<Board, Integer, List<Departures.Departure>> departures) {
         for (Board board : network.boards().values()) {
-            if (board.allSigns().isEmpty() || network.station(board.stationId()).isEmpty()) {
+            if (!stations.test(board.stationId()) || network.station(board.stationId()).isEmpty()
+                    || board.allSigns().stream().noneMatch(BoardService::readable)) {
                 continue;
             }
             List<Departures.Departure> upcoming = departures.apply(board, board.lines());
@@ -68,6 +77,21 @@ public final class BoardService {
                 : BoardRenderer.empty(messages));
     }
 
+    /** Whether the sign's chunk is loaded and a player is near enough to read it. */
+    private static boolean readable(BlockPos position) {
+        World world = Bukkit.getWorld(position.world());
+        if (world == null || !world.isChunkLoaded(position.chunkX(), position.chunkZ())) {
+            return false;
+        }
+        for (Player player : world.getPlayers()) {
+            Location at = player.getLocation();
+            if (position.distanceSquared(at.getX(), at.getY(), at.getZ()) <= READABLE * READABLE) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Forgets what was written so every sign is rewritten on the next update. */
     public void invalidate() {
         written.clear();
@@ -78,12 +102,13 @@ public final class BoardService {
         if (lines.equals(written.get(position))) {
             return;
         }
-        World world = Bukkit.getWorld(position.world());
-        if (world == null || !world.isChunkLoaded(position.chunkX(), position.chunkZ())) {
+        if (!readable(position)) {
             return;
         }
+        World world = Objects.requireNonNull(Bukkit.getWorld(position.world()));
         Block block = world.getBlockAt(position.x(), position.y(), position.z());
-        if (!(block.getState() instanceof Sign sign)) {
+        // Without a copy of the block entity: making and applying one costs far more than the text itself.
+        if (!(block.getState(false) instanceof Sign sign)) {
             if (warned.add(position)) {
                 logger.warning("Departure board sign at " + position + " is missing; edit network.yml or /atcs board");
             }

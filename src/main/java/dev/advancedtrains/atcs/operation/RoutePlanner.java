@@ -8,6 +8,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -64,9 +65,17 @@ public final class RoutePlanner {
     private final double defaultDwellSeconds;
     private final double changePenaltySeconds;
     private final ToIntFunction<Transfer> walkSeconds;
+    /** Every route from the stations asked about so far, for a planner that keeps them. */
+    private final @Nullable Map<String, Map<String, Route>> remembered;
 
     public RoutePlanner(Network network, TravelTimes times, RouteMeasure measure, double defaultSegmentSeconds,
                         double defaultDwellSeconds, double changePenaltySeconds, ToIntFunction<Transfer> walkSeconds) {
+        this(network, times, measure, defaultSegmentSeconds, defaultDwellSeconds, changePenaltySeconds, walkSeconds, null);
+    }
+
+    private RoutePlanner(Network network, TravelTimes times, RouteMeasure measure, double defaultSegmentSeconds,
+                         double defaultDwellSeconds, double changePenaltySeconds, ToIntFunction<Transfer> walkSeconds,
+                         @Nullable Map<String, Map<String, Route>> remembered) {
         this.network = network;
         this.times = times;
         this.measure = measure;
@@ -74,6 +83,7 @@ public final class RoutePlanner {
         this.defaultDwellSeconds = defaultDwellSeconds;
         this.changePenaltySeconds = changePenaltySeconds;
         this.walkSeconds = walkSeconds;
+        this.remembered = remembered;
     }
 
     /** A planner with the usual defaults: a minute per unknown segment, ten seconds a stop, a minute per change. */
@@ -87,6 +97,16 @@ public final class RoutePlanner {
     private record Step(State from, Leg leg) {
     }
 
+    /**
+     * This planner for asking about many pairs at once, as a whole fare table does: it works out
+     * the routes from a station to all others together and keeps them. Later changes to the learned
+     * times do not reach it, so it is made anew for every such round.
+     */
+    public RoutePlanner remembering() {
+        return new RoutePlanner(network, times, measure, defaultSegmentSeconds, defaultDwellSeconds, changePenaltySeconds,
+                walkSeconds, new HashMap<>());
+    }
+
     /** The quickest route, or empty when the stations are unknown or not connected. */
     public Optional<Route> route(String fromId, String toId) {
         if (network.station(fromId).isEmpty() || network.station(toId).isEmpty()) {
@@ -95,13 +115,26 @@ public final class RoutePlanner {
         if (fromId.equals(toId)) {
             return Optional.of(new Route(List.of(), 0, 0, 0, 0, true));
         }
+        if (remembered != null) {
+            Map<String, Route> routes = remembered.get(fromId);
+            if (routes == null) {
+                routes = search(fromId, null);
+                remembered.put(fromId, routes);
+            }
+            return Optional.ofNullable(routes.get(toId));
+        }
+        return Optional.ofNullable(search(fromId, toId).get(toId));
+    }
+
+    /** The quickest routes from a station: to one other when given, else to every station there is a way to. */
+    private Map<String, Route> search(String fromId, @Nullable String toId) {
+        Map<String, State> arrivals = new LinkedHashMap<>();
         Map<State, Double> best = new HashMap<>();
         Map<State, Step> steps = new HashMap<>();
         PriorityQueue<Map.Entry<State, Double>> open = new PriorityQueue<>(Map.Entry.comparingByValue());
         State start = new State(fromId, null, -1);
         best.put(start, 0.0);
         open.add(Map.entry(start, 0.0));
-        State arrival = null;
         while (!open.isEmpty()) {
             Map.Entry<State, Double> current = open.poll();
             State state = current.getKey();
@@ -109,8 +142,9 @@ public final class RoutePlanner {
             if (cost > best.getOrDefault(state, Double.MAX_VALUE)) {
                 continue;
             }
+            // The first way found to a station is the quickest: later ones only cost more.
+            arrivals.putIfAbsent(state.station(), state);
             if (state.station().equals(toId)) {
-                arrival = state;
                 break;
             }
             // Board any service calling here (a change unless it is the one we arrived on).
@@ -171,17 +205,21 @@ public final class RoutePlanner {
                 }
             }
         }
-        if (arrival == null) {
-            return Optional.empty();
-        }
-        List<Leg> hops = new ArrayList<>();
-        State cursor = arrival;
-        while (steps.containsKey(cursor)) {
-            Step step = steps.get(cursor);
-            hops.add(0, step.leg());
-            cursor = step.from();
-        }
-        return Optional.of(merge(hops, best.get(arrival)));
+        Map<String, Route> routes = new HashMap<>();
+        arrivals.forEach((stationId, arrival) -> {
+            if (toId != null && !stationId.equals(toId)) {
+                return;
+            }
+            List<Leg> hops = new ArrayList<>();
+            State cursor = arrival;
+            while (steps.containsKey(cursor)) {
+                Step step = steps.get(cursor);
+                hops.add(0, step.leg());
+                cursor = step.from();
+            }
+            routes.put(stationId, merge(hops, best.get(arrival)));
+        });
+        return routes;
     }
 
     private boolean continuationOf(ServiceKey from, int index, ServiceKey to) {
