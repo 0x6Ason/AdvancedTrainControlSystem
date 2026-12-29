@@ -59,6 +59,21 @@ class LogoRendererTest {
     }
 
     @Test
+    void aRenamedStationGetsANewLogoButKeepsItsSignCode(@TempDir Path folder) {
+        Network before = network(2, service("a/x", "s1", "s2"));
+        Station station = before.station("s1").orElseThrow().withName("64 St");
+        Network old = before.toBuilder().station(station).build();
+        Network renamed = before.toBuilder().station(station.withName("9 St")).build();
+        Logos logos = new Logos(folder, Logger.getLogger("test"));
+        assertTrue(logos.stationSvg(old, station, 48).contains(">64ST<"));
+        assertTrue(logos.stationSvg(renamed, renamed.station("s1").orElseThrow(), 48).contains(">9ST<"));
+        assertNotEquals(logos.stationKey(old, station, 40), logos.stationKey(renamed, renamed.station("s1").orElseThrow(), 40));
+        assertEquals("s1", renamed.code("s1"), "signs go on working");
+        Station own = station.withCode("gb");
+        assertTrue(logos.stationSvg(before.toBuilder().station(own).build(), own, 48).contains(">GB<"), "a code set by hand is used");
+    }
+
+    @Test
     void overridesReplaceGeneratedLogosAndChangeTheKey(@TempDir Path folder) throws Exception {
         Network network = network(2, service("a/x", "s1", "s2"));
         Station station = network.station("s1").orElseThrow();

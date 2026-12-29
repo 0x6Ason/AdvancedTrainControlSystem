@@ -2,8 +2,6 @@ package dev.advancedtrains.atcs.display;
 
 import java.awt.image.BufferedImage;
 import java.util.Arrays;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * A picture in map colours: one byte per pixel, as a map item holds it and as the client is
@@ -29,9 +27,13 @@ public final class MapPixels {
             0x3A8E8C, 0x562C3E, 0x14B485, 0x646464, 0xD8AF93, 0x7FA796};
     private static final int[] SHADES = {180, 220, 255, 135};
     private static final int[] PALETTE = new int[BASE.length * 4];
-    /** Nearest map colour of each RGB colour met so far; drawings use few colours, so this stays small. */
-    private static final Map<Integer, Byte> NEAREST = new ConcurrentHashMap<>();
-    private static final int NEAREST_LIMIT = 1 << 16;
+    private static final int KNOWN_BITS = 14;
+    /**
+     * Nearest map colours met before: the RGB colour in the upper 24 bits, its map colour below.
+     * Colours that share a place push each other out. One int is read and written whole, so
+     * threads need no lock.
+     */
+    private static final int[] KNOWN = new int[1 << KNOWN_BITS];
 
     static {
         for (int base = 0; base < BASE.length; base++) {
@@ -73,18 +75,26 @@ public final class MapPixels {
         int height = image.getHeight();
         int[] argb = image.getRGB(0, 0, width, height, null, 0, width);
         byte[] data = new byte[width * height];
+        // Signs are mostly plain areas: a pixel like the one before it needs no looking up.
+        int last = 0;
+        byte lastColor = 0;
         for (int index = 0; index < argb.length; index++) {
             int pixel = argb[index];
-            data[index] = (pixel >>> 24) < 128 ? 0 : nearest(pixel & 0xFFFFFF);
+            if (pixel != last) {
+                last = pixel;
+                lastColor = (pixel >>> 24) < 128 ? 0 : nearest(pixel & 0xFFFFFF);
+            }
+            data[index] = lastColor;
         }
         return new MapPixels(width, height, data);
     }
 
     /** The map colour nearest an RGB colour, by the weighted distance Bukkit uses. */
     static byte nearest(int rgb) {
-        Byte known = NEAREST.get(rgb);
-        if (known != null) {
-            return known;
+        int place = (rgb * 0x9E3779B1) >>> (32 - KNOWN_BITS);
+        int known = KNOWN[place];
+        if (known != 0 && known >>> 8 == rgb) {
+            return (byte) known;
         }
         int r = rgb >> 16 & 0xFF;
         int g = rgb >> 8 & 0xFF;
@@ -103,11 +113,9 @@ public final class MapPixels {
                 best = index;
             }
         }
-        byte result = (byte) best;
-        if (NEAREST.size() < NEAREST_LIMIT) {
-            NEAREST.put(rgb, result);
-        }
-        return result;
+        // The map colour is never 0 here, so a place in use is never 0 either.
+        KNOWN[place] = rgb << 8 | best;
+        return (byte) best;
     }
 
     /** The RGB colour a map colour byte shows. */

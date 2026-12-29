@@ -655,7 +655,7 @@ boards:
 trains (a thinner straight line until a segment has been recorded; lines sharing a stretch run side
 by side; a suspended line turns grey), a *Stations* set, *Walking transfers* and *Trains*, so
 BlueMap's own menu toggles each. Stations are their logos: a ring in the colours of the lines
-calling there with the station's short code, generated from the network, and stations served by
+calling there with the station's name made short, generated from the network, and stations served by
 one line fade out when the map is far out so interchanges and ends stand out. A station's popup
 lists its next departures and links to the website; a train's shows where it is going and when it
 is due, and trains are drawn as their line's badge. A station with a footprint (`/atcs station

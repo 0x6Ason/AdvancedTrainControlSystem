@@ -34,6 +34,8 @@ passenger:
     suspended: "<red><b>Service suspended</b></red> <dark_gray>|</dark_gray> <white><suspension></white>"
   # How <eta> reads when part of it is a guess from track distance rather than learned from trains.
   eta-approximate: "~<eta>"
+  # Told to a rider who gets on. At the last stop of a trip, <service> and <destination> are those the
+  # train goes on as; where it goes no further, terminus-subtitle is shown instead.
   boarding: "<gray>This is a</gray> <line_color><line></line_color> <gray><service> service to</gray> <white><destination></white>"
   arrival-title: "<line_color><station></line_color>"
   arrival-subtitle: "<gray><line> <dark_gray>·</dark_gray> <service> to <destination></gray>"

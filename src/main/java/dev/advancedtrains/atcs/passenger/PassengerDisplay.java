@@ -2,7 +2,9 @@ package dev.advancedtrains.atcs.passenger;
 
 import dev.advancedtrains.atcs.config.AtcsSettings;
 import dev.advancedtrains.atcs.config.Messages;
+import dev.advancedtrains.atcs.network.Line;
 import dev.advancedtrains.atcs.network.Network;
+import dev.advancedtrains.atcs.network.Service;
 import dev.advancedtrains.atcs.operation.JourneyEvent;
 import dev.advancedtrains.atcs.operation.TrainView;
 import net.kyori.adventure.bossbar.BossBar;
@@ -123,7 +125,25 @@ public final class PassengerDisplay {
         if (!settings.enabled() || view == null || view.completed() || !player.hasPermission(PERMISSION)) {
             return;
         }
-        player.sendMessage(messages.render("passenger.boarding", Placeholders.train(view, network, messages)));
+        send(List.of(player), boarding(view, network, messages));
+    }
+
+    /**
+     * What a rider is told on sitting down: where the train goes. At the end of its trip that is
+     * where it goes on to, not the station it stands at.
+     */
+    static Component boarding(TrainView view, Network network, Messages messages) {
+        TagResolver placeholders = Placeholders.train(view, network, messages);
+        if (!view.atTerminus()) {
+            return messages.render("passenger.boarding", placeholders);
+        }
+        Service next = view.continuesAs(network).orElse(null);
+        Line line = next == null ? null : network.line(next.key().lineId()).orElse(null);
+        if (line == null) {
+            return messages.has("passenger.boarding") ? messages.render("passenger.terminus-subtitle", placeholders) : Component.empty();
+        }
+        return messages.render("passenger.boarding", TagResolver.resolver(placeholders,
+                Placeholders.service(line, next, network, 0).build()));
     }
 
     /** Updates the train's boss bar and who sees it. */

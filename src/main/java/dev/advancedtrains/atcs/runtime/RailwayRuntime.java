@@ -2358,6 +2358,9 @@ public final class RailwayRuntime implements TrainApi {
         int turns = settings.boards().refreshTicks();
         int turn = boardTurn = (boardTurn + 1) % turns;
         Network network = store.network();
+        if (displays != null) {
+            displays.drawWaiting(network, paths, () -> new Locator(network));
+        }
         Set<String> stations = new HashSet<>();
         if (!plugin.getServer().getOnlinePlayers().isEmpty()) {
             int index = 0;

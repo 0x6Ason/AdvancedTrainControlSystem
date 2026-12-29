@@ -29,6 +29,27 @@ class StationCodesTest {
     }
 
     @Test
+    void logosAreLabelledByTheName() {
+        Map<String, String> labels = new java.util.LinkedHashMap<>();
+        labels.put("Golden Beach St.", "gb");
+        labels.put("Main St.", "main");
+        labels.put("Liberty St.", "lib");
+        labels.put("Nerdy Estate BLK. 1", "neb1");
+        labels.put("Metal++", "met");
+        labels.put("YSYSign Station", "ysy");
+        labels.put("Station", "sta");
+        labels.put("Grand Central", "gc");
+        labels.put("9 St", "9st");
+        labels.put("1st Street St.", "1st");
+        labels.put("6 St South", "6sts");
+        labels.put("5th Avenue Station", "5av");
+        labels.put("Zürich Hbf", "zh");
+        labels.forEach((name, label) -> assertEquals(label, StationCodes.label(name).orElseThrow(), name));
+        assertTrue(StationCodes.label("東京").isEmpty(), "no Latin letters: the code from the id is used");
+        assertTrue(StationCodes.label("++").isEmpty());
+    }
+
+    @Test
     void everyStationOfTheLiveNetworkGetsItsOwnCode() {
         List<String> ids = List.of("1st-street", "bay-area", "falcon-heavy", "firework", "frostpeak", "golden-beach",
                 "golden-islands", "liberty", "main", "metal", "middle-of-nowhere", "nerdy-estate-blk-1",

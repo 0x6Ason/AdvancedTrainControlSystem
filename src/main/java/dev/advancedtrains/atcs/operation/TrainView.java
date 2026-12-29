@@ -127,11 +127,13 @@ public record TrainView(
      * destination. Empty for a service that really ends there.
      */
     public Optional<String> continuesTo(Network network) {
-        if (service.circular() || service.continuesAs() == null) {
-            return Optional.empty();
-        }
-        return network.service(service.continuesAs())
+        return continuesAs(network)
                 .flatMap(Service::destination)
                 .map(stop -> network.stationName(stop.stationId()));
+    }
+
+    /** The service the train goes on as after its terminus, if it does. */
+    public Optional<Service> continuesAs(Network network) {
+        return service.circular() || service.continuesAs() == null ? Optional.empty() : network.service(service.continuesAs());
     }
 }

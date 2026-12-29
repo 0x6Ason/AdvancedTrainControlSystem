@@ -1,5 +1,6 @@
 package dev.advancedtrains.atcs.network;
 
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -9,7 +10,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -23,6 +26,10 @@ import java.util.regex.Pattern;
 public final class StationCodes {
     public static final int MAX_LENGTH = 8;
     private static final Pattern VALID = Pattern.compile("[a-z0-9]{1," + MAX_LENGTH + "}");
+
+    /** "9" or "1st", and what may follow it in a street's name. */
+    private static final Pattern NUMBERED = Pattern.compile("([0-9]+)(?:st|nd|rd|th)?");
+    private static final Set<String> ROADS = Set.of("st", "street", "av", "ave", "avenue");
 
     private StationCodes() {
     }
@@ -60,6 +67,40 @@ public final class StationCodes {
             code = initials.toString();
         }
         return code.length() > MAX_LENGTH ? code.substring(0, MAX_LENGTH) : code;
+    }
+
+    /**
+     * A name made short for a logo, by the same rules as a code: {@code Golden Beach St.} is
+     * {@code gb}. A closing "St." or "Station" is left out, except after a number, where it is
+     * the name: {@code 9 St} is {@code 9st}, {@code 1st Street} is {@code 1st}. Empty for a name
+     * that is not written in Latin letters.
+     */
+    public static Optional<String> label(String name) {
+        String plain = Normalizer.normalize(name, Normalizer.Form.NFD).replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT);
+        if (plain.chars().anyMatch(letter -> letter > 127 && Character.isLetterOrDigit(letter))) {
+            return Optional.empty();
+        }
+        List<String> words = new ArrayList<>(List.of(plain.replaceAll("[^a-z0-9]+", " ").strip().split(" ")));
+        if (words.get(0).isEmpty()) {
+            return Optional.empty();
+        }
+        String start = "";
+        Matcher numbered = NUMBERED.matcher(words.get(0));
+        if (words.size() > 1 && numbered.matches() && ROADS.contains(words.get(1))) {
+            start = numbered.group(1) + words.get(1).substring(0, 2);
+            words.subList(0, 2).clear();
+        }
+        if (!words.isEmpty() && (words.size() > 1 || !start.isEmpty()) && Set.of("st", "station").contains(words.get(words.size() - 1))) {
+            words.remove(words.size() - 1);
+        }
+        if (start.isEmpty()) {
+            return Optional.of(derive(String.join("-", words)));
+        }
+        StringBuilder label = new StringBuilder(start);
+        for (String word : words) {
+            label.append(word.chars().allMatch(Character::isDigit) ? word : word.substring(0, 1));
+        }
+        return Optional.of(label.length() > MAX_LENGTH ? label.substring(0, MAX_LENGTH) : label.toString());
     }
 
     /** Longer forms of a derived code, tried in order when it is taken. */

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.32 (2026-12-30)
+
+### Changed
+
+- The generated logo of a station, as BlueMap and the website show it, is labelled by the station's
+  name, so a renamed station no longer keeps the short code of its old one. A code set with
+  `/atcs station code` is still used first, and the codes in sign variables stay as they are.
+- Displays that only change with the network are drawn a few each tick, new ones first, and turning
+  drawings into map colours is many times quicker.
+
+### Fixed
+
+- Every change to the network, such as a `/atcs display` command, stopped a server with hundreds of
+  displays for seconds while all of them were drawn again in one tick. The same happened whenever a
+  train taught ATCS a new piece of track.
+- Someone who gets on at the end of the line is told where the train goes next, not the station it
+  stands at, or that it goes no further.
+
 ## 0.2.31 (2026-12-29)
 
 ### Fixed

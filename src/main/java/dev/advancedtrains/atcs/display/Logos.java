@@ -3,6 +3,7 @@ package dev.advancedtrains.atcs.display;
 import dev.advancedtrains.atcs.network.Line;
 import dev.advancedtrains.atcs.network.Network;
 import dev.advancedtrains.atcs.network.Station;
+import dev.advancedtrains.atcs.network.StationCodes;
 import org.jspecify.annotations.Nullable;
 
 import javax.imageio.ImageIO;
@@ -40,11 +41,11 @@ public final class Logos {
     /** The station's logo at the size, from the override file when there is one. */
     public BufferedImage station(Network network, Station station, int size) {
         Optional<BufferedImage> override = read(overrideFile(station.id()), size);
-        return override.orElseGet(() -> LogoRenderer.station(network.code(station.id()), colors(network, station), size));
+        return override.orElseGet(() -> LogoRenderer.station(label(network, station), colors(network, station), size));
     }
 
     public String stationSvg(Network network, Station station, int size) {
-        return LogoRenderer.stationSvg(network.code(station.id()), colors(network, station), size);
+        return LogoRenderer.stationSvg(label(network, station), colors(network, station), size);
     }
 
     public BufferedImage line(Line line, int size) {
@@ -59,7 +60,7 @@ public final class Logos {
     /** Changes whenever the station's logo would. */
     public String stationKey(Network network, Station station, int size) {
         StringBuilder key = new StringBuilder("station:").append(station.id()).append(':').append(size).append(':')
-                .append(network.code(station.id()));
+                .append(label(network, station));
         for (int color : colors(network, station)) {
             key.append(':').append(Integer.toHexString(color));
         }
@@ -78,6 +79,15 @@ public final class Logos {
 
     public Path overrideFile(String name) {
         return overrides.resolve(name.toLowerCase(Locale.ROOT) + ".png");
+    }
+
+    /**
+     * What the logo says: the station's own code if it sets one, otherwise its name made short, so
+     * a renamed station gets a new logo. The code made from its id stays as it is, for signs use it.
+     */
+    static String label(Network network, Station station) {
+        return station.code() != null ? network.code(station.id())
+                : StationCodes.label(station.name()).orElseGet(() -> network.code(station.id()));
     }
 
     private static List<Integer> colors(Network network, Station station) {

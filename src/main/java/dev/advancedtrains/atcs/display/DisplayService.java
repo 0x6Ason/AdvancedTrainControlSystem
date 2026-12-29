@@ -63,6 +63,7 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -86,6 +87,8 @@ public final class DisplayService {
     static final double WATCH_DISTANCE = 96;
     /** Game ticks between the steps of the flaps turning. */
     private static final long TURN_TICKS = 3;
+    /** How long pictures are drawn in one tick. */
+    private static final long DRAW_NANOS = 4_000_000;
 
     private final Plugin plugin;
     private final Logger logger;
@@ -105,6 +108,8 @@ public final class DisplayService {
     private final Map<String, UUID> hologramEntities = new HashMap<>();
     private Map<String, Display> currentDisplays = Map.of();
     private final FrameCulling culling;
+    /** Pictures that only change with the network, waiting to be drawn. */
+    private final RedrawQueue waiting = new RedrawQueue();
     private boolean staticDirty = true;
     private int drawnPathsVersion = -1;
 
@@ -155,7 +160,7 @@ public final class DisplayService {
         return culling.picturesSent();
     }
 
-    /** The network changed: static pictures are drawn again on the next tick. */
+    /** The network changed: static pictures are drawn again, a few each tick. */
     public void networkChanged() {
         staticDirty = true;
         liveSignatures.clear();
@@ -168,12 +173,15 @@ public final class DisplayService {
 
     // ---------------------------------------------------------------- refresh
 
-    /** Draws what changed. Called on the main thread as often as boards are refreshed. */
+    /**
+     * Draws the live displays that changed and queues the others when the network did. Called on
+     * the main thread as often as boards are refreshed.
+     */
     public void tick(Network network, Messages messages, TrackPaths paths, StationLocator locator, DepartureSource departures) {
         if (network.displays().isEmpty()) {
             return;
         }
-        boolean redrawStatic = staticDirty || drawnPathsVersion != paths.version();
+        boolean pathsChanged = drawnPathsVersion != paths.version();
         currentDisplays = network.displays();
         boards.keySet().retainAll(currentDisplays.keySet());
         countdowns.keySet().retainAll(currentDisplays.keySet());
@@ -186,17 +194,49 @@ public final class DisplayService {
                 attach(display);
                 if (display.kind().live()) {
                     refreshBoardPicture(display, network, messages, departures);
-                } else if (redrawStatic) {
-                    drawStatic(display, network, paths, locator);
                 }
             } catch (RuntimeException exception) {
                 logger.log(Level.WARNING, "Could not refresh display " + display.id(), exception);
             }
         }
-        if (redrawStatic) {
-            staticDirty = false;
-            drawnPathsVersion = paths.version();
+        for (Display display : network.displays().values()) {
+            // Only maps show where the track runs; trains teach a new stretch now and then.
+            if (display.kind() != Display.Kind.HOLOGRAM && !display.kind().live()
+                    && (staticDirty || pathsChanged && display.kind() == Display.Kind.MAP)) {
+                waiting.add(display.id(), showsSomething(display));
+            }
         }
+        staticDirty = false;
+        drawnPathsVersion = paths.version();
+    }
+
+    /** Draws pictures that wait, for a few milliseconds. Called on the main thread every tick. */
+    public void drawWaiting(Network network, TrackPaths paths, Supplier<StationLocator> locator) {
+        if (waiting.isEmpty()) {
+            return;
+        }
+        StationLocator stations = locator.get();
+        waiting.drain(DRAW_NANOS, System::nanoTime, id -> {
+            Display display = network.display(id).orElse(null);
+            if (display == null || display.kind() == Display.Kind.HOLOGRAM || display.kind().live()) {
+                return;
+            }
+            try {
+                drawStatic(display, network, paths, stations);
+            } catch (RuntimeException exception) {
+                logger.log(Level.WARNING, "Could not draw display " + id, exception);
+            }
+        });
+    }
+
+    private boolean showsSomething(Display display) {
+        for (int id : display.allMaps()) {
+            TileRenderer renderer = renderers.get(id);
+            if (renderer != null && renderer.pixels == null) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Makes sure every map of the display has our renderer, also after a restart. */
